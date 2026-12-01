@@ -1,0 +1,120 @@
+{% extends "student/base.html" %}
+{% block title %}اطلاعات تحصیلی{% endblock %}
+{% block content %}
+<div class="row justify-content-center">
+  <div class="col-12 col-lg-10">
+    <form method="post" action="{{ url_for('student.save_profile') }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <section class="card border-0 mb-4">
+        <div class="card-body p-4">
+          <h1 class="h4 mb-1">اطلاعات تحصیلی</h1>
+          <p class="text-secondary mb-4">کد دانشجویی: {{ session.get('student_code') }}</p>
+          <fieldset class="mb-4">
+            <legend class="fs-6 fw-semibold">آیا ترمی را به پایان رسانده‌اید؟</legend>
+            <div class="d-flex flex-column flex-sm-row gap-3">
+              <label class="form-check">
+                <input class="form-check-input" type="radio" name="completed_previous_term" value="yes"
+                       {% if student.previous_gpa is not none %}checked{% endif %} required>
+                <span class="form-check-label">بله، ترم قبل را گذرانده‌ام</span>
+              </label>
+              <label class="form-check">
+                <input class="form-check-input" type="radio" name="completed_previous_term" value="no"
+                       required>
+                <span class="form-check-label">خیر، هنوز هیچ ترمی را تمام نکرده‌ام</span>
+              </label>
+            </div>
+          </fieldset>
+          <div class="row g-3 align-items-end">
+            <div class="col-12 col-sm-6 col-md-4">
+              <label class="form-label" for="previous_gpa">معدل ترم قبل</label>
+              <input class="form-control" id="previous_gpa" name="previous_gpa" type="number"
+                     min="0" max="20" step="0.01" inputmode="decimal"
+                     value="{{ student.previous_gpa if student.previous_gpa is not none else '' }}">
+            </div>
+            <div class="col-12 col-md">
+              <p class="form-text mb-2">معدل باید بین ۰ تا ۲۰ باشد. اگر هنوز ترمی نگذرانده‌اید، گزینهٔ «خیر» را انتخاب کنید.</p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="card border-0 mb-4">
+        <div class="card-body p-4">
+          <div class="d-flex flex-column flex-sm-row justify-content-between gap-3 mb-3">
+            <div>
+              <h2 class="h5 mb-1">دروس گذرانده</h2>
+              <p class="text-secondary mb-0">درس‌ها را با جستجو پیدا کنید یا همهٔ درس‌های یک ترم را انتخاب کنید.</p>
+            </div>
+            <div class="w-100 w-sm-auto" style="max-width: 24rem">
+              <label class="visually-hidden" for="course-search">جستجوی درس</label>
+              <input class="form-control" id="course-search" type="search" placeholder="جستجوی نام یا کد درس">
+            </div>
+          </div>
+          {% if grouped_courses %}
+            {% for term_number, courses in grouped_courses.items() %}
+            <fieldset class="border rounded-3 p-3 mb-3 course-term">
+              <div class="d-flex align-items-center justify-content-between gap-3 mb-2">
+                <legend class="fs-6 fw-semibold mb-0">
+                  {% if term_number is none %}ترم نامشخص{% else %}ترم {{ term_number }}{% endif %}
+                </legend>
+                <label class="form-check mb-0 text-nowrap">
+                  <input class="form-check-input term-select-all" type="checkbox">
+                  <span class="form-check-label small">انتخاب همه</span>
+                </label>
+              </div>
+              <div class="row g-2">
+                {% for course in courses %}
+                <div class="col-12 col-sm-6 col-lg-4 course-item"
+                     data-search="{{ course.code }} {{ course.name }}">
+                  <label class="course-card form-check border rounded-3 p-3 d-flex gap-2">
+                    <input class="form-check-input mt-1 course-checkbox" type="checkbox"
+                           name="passed_course_codes" value="{{ course.code }}"
+                           {% if course.code in passed_codes %}checked{% endif %}>
+                    <span>
+                      <span class="d-block fw-semibold">{{ course.name }}</span>
+                      <span class="small text-secondary">{{ course.code }} · {{ course.total_units }} واحد</span>
+                    </span>
+                  </label>
+                </div>
+                {% endfor %}
+              </div>
+            </fieldset>
+            {% endfor %}
+            <p class="text-secondary small d-none" id="no-search-results">درسی با این عبارت پیدا نشد.</p>
+          {% else %}
+            <div class="alert alert-secondary mb-0">هنوز درسی برای انتخاب ثبت نشده است.</div>
+          {% endif %}
+        </div>
+      </section>
+      <button class="btn btn-primary btn-lg w-100" type="submit">ذخیره اطلاعات</button>
+    </form>
+  </div>
+</div>
+<script>
+  const searchInput = document.getElementById("course-search");
+  if (searchInput) {
+    searchInput.addEventListener("input", () => {
+      const query = searchInput.value.trim().toLocaleLowerCase();
+      let visibleCourses = 0;
+      document.querySelectorAll(".course-term").forEach((term) => {
+        let visibleInTerm = 0;
+        term.querySelectorAll(".course-item").forEach((item) => {
+          const visible = item.dataset.search.toLocaleLowerCase().includes(query);
+          item.classList.toggle("d-none", !visible);
+          visibleInTerm += Number(visible);
+        });
+        term.classList.toggle("d-none", visibleInTerm === 0);
+        visibleCourses += visibleInTerm;
+      });
+      const noResults = document.getElementById("no-search-results");
+      if (noResults) noResults.classList.toggle("d-none", visibleCourses !== 0);
+    });
+  }
+  document.querySelectorAll(".term-select-all").forEach((selectAll) => {
+    selectAll.addEventListener("change", () => {
+      selectAll.closest(".course-term").querySelectorAll(".course-item:not(.d-none) .course-checkbox")
+        .forEach((course) => { course.checked = selectAll.checked; });
+    });
+  });
+</script>
+{% endblock %}

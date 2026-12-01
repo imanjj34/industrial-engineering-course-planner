@@ -19,6 +19,7 @@ _COLUMN_ALIASES = {
     "total_units": ("واحد کل", "واحد", "total_units", "units"),
     "practical_units": ("واحد عملی", "practical_units", "lab_units"),
     "course_type": ("نوع", "نوع درس", "course_type", "type"),
+    "term_number": ("ترم", "شماره ترم", "term", "term_number", "semester"),
     "related_code": ("کد مرتبط", "کد وابسته", "related_code", "related"),
     "dependency_type": ("نوع وابستگی", "dependency_type", "dependency"),
     "group": ("گروه", "شماره گروه", "group", "group_number"),
@@ -137,6 +138,7 @@ def _read_courses(sheet, errors):
         units = _whole_number(values.get("total_units"))
         practical = _whole_number(values.get("practical_units", 0))
         category = _choice(values.get("course_type"), _COURSE_TYPES)
+        term_number = _whole_number(values.get("term_number")) if values.get("term_number") not in (None, "") else None
         valid = True
         if code is None:
             _error(errors, SHEET_COURSES, row_number, "کد درس باید دقیقاً ۷ رقم باشد.")
@@ -161,6 +163,11 @@ def _read_courses(sheet, errors):
         if category is None:
             _error(errors, SHEET_COURSES, row_number, "نوع درس باید عمومی، پایه، اصلی یا اختیاری باشد.")
             valid = False
+        if values.get("term_number") not in (None, "") and (
+            term_number is None or term_number < 1
+        ):
+            _error(errors, SHEET_COURSES, row_number, "شماره ترم باید عدد صحیح مثبت باشد.")
+            valid = False
         if valid:
             course = Course(
                 code=code,
@@ -168,6 +175,7 @@ def _read_courses(sheet, errors):
                 total_units=units,
                 practical_units=practical,
                 course_type=category,
+                term_number=term_number,
             )
             courses.append(course)
             row_by_code[code] = row_number

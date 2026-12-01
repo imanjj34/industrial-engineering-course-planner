@@ -1,6 +1,7 @@
 from collections.abc import Mapping
 
 from flask import Flask
+from sqlalchemy import inspect, text
 from werkzeug.security import generate_password_hash
 
 from .config import Config
@@ -19,6 +20,7 @@ def create_app(config_object=None):
     db.init_app(app)
     csrf.init_app(app)
     limiter.init_app(app)
+    _add_course_term_column_for_existing_databases(app)
 
     if app.config["ADMIN_PASSWORD"] and not app.config["ADMIN_PASSWORD_HASH"]:
         app.config["ADMIN_PASSWORD_HASH"] = generate_password_hash(
@@ -30,8 +32,20 @@ def create_app(config_object=None):
     from .blueprints.admin import admin_bp
     from .blueprints.admin import views  # noqa: F401
     from .blueprints.student import student_bp
+    from .blueprints.student import views as student_views  # noqa: F401
 
     app.register_blueprint(student_bp)
     app.register_blueprint(admin_bp, url_prefix="/admin")
 
     return app
+
+
+def _add_course_term_column_for_existing_databases(app):
+    with app.app_context():
+        inspector = inspect(db.engine)
+        if "courses" not in inspector.get_table_names():
+            return
+        columns = {column["name"] for column in inspector.get_columns("courses")}
+        if "term_number" not in columns:
+            with db.engine.begin() as connection:
+                connection.execute(text("ALTER TABLE courses ADD COLUMN term_number INTEGER"))

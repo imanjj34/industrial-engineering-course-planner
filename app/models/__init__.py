@@ -11,6 +11,7 @@ class Course(db.Model):
     total_units = db.Column(db.Integer, nullable=False)
     practical_units = db.Column(db.Integer, nullable=False, default=0)
     course_type = db.Column(db.String(20), nullable=False)
+    term_number = db.Column(db.Integer, nullable=True)
 
 
 class Dependency(db.Model):

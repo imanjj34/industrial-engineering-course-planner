@@ -1,0 +1,24 @@
+{% extends "student/base.html" %}
+{% block title %}ورود دانشجو{% endblock %}
+{% block content %}
+<div class="row justify-content-center">
+  <div class="col-12 col-sm-10 col-md-7 col-lg-5">
+    <section class="card border-0">
+      <div class="card-body p-4 p-md-5">
+        <h1 class="h4 mb-2">ورود دانشجو</h1>
+        <p class="text-secondary mb-4">برای ادامه، کد دانشجویی خود را وارد کنید.</p>
+        <form method="post" novalidate>
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <label class="form-label" for="student_code">کد دانشجویی</label>
+          <input class="form-control form-control-lg mb-3" id="student_code" name="student_code"
+                 type="text" inputmode="numeric" autocomplete="username"
+                 pattern="[0-9۰-۹٠-٩]{8,12}" minlength="8" maxlength="12"
+                 aria-describedby="student-code-help" required autofocus>
+          <div class="form-text mb-4" id="student-code-help">کد باید ۸ تا ۱۲ رقم باشد.</div>
+          <button class="btn btn-primary btn-lg w-100" type="submit">ورود</button>
+        </form>
+      </div>
+    </section>
+  </div>
+</div>
+{% endblock %}

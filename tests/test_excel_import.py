@@ -27,11 +27,14 @@ def app():
         db.drop_all()
 
 
-def make_workbook(courses=None, dependencies=None, offerings=None):
+def make_workbook(courses=None, dependencies=None, offerings=None, include_term=False):
     workbook = Workbook()
     course_sheet = workbook.active
     course_sheet.title = "دروس"
-    course_sheet.append(["کد درس", "نام درس", "واحد کل", "واحد عملی", "نوع"])
+    headers = ["کد درس", "نام درس", "واحد کل", "واحد عملی", "نوع"]
+    if include_term:
+        headers.append("ترم")
+    course_sheet.append(headers)
     for row in courses or [("1234567", "ریاضی", 3, 0, "پایه")]:
         course_sheet.append(row)
 
@@ -91,6 +94,25 @@ def test_generated_sample_workbook_can_be_imported(app, tmp_path):
             "offerings": 8,
             "sessions": 8,
         }
+        assert Course.query.filter_by(term_number=1).count() == 3
+
+
+def test_optional_course_term_is_imported_and_validated(app):
+    source = make_workbook(
+        courses=[("1234567", "ریاضی", 3, 0, "پایه", 2)],
+        include_term=True,
+    )
+    with app.app_context():
+        import_courses_workbook(source)
+        assert Course.query.one().term_number == 2
+
+    invalid_source = make_workbook(
+        courses=[("1234567", "ریاضی", 3, 0, "پایه", 0)],
+        include_term=True,
+    )
+    with app.app_context(), pytest.raises(ExcelImportError) as caught:
+        import_courses_workbook(invalid_source)
+    assert "شماره ترم باید عدد صحیح مثبت باشد" in str(caught.value)
 
 
 @pytest.mark.parametrize(
