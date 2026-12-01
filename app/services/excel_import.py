@@ -1,6 +1,7 @@
 from collections import defaultdict
 from datetime import datetime, time
 from numbers import Integral
+from zipfile import BadZipFile
 
 from openpyxl import load_workbook
 
@@ -69,7 +70,7 @@ def import_courses_workbook(source):
     """Validate all workbook rows, then persist them together in one transaction."""
     try:
         workbook = load_workbook(source, read_only=True, data_only=True)
-    except (OSError, ValueError) as exc:
+    except (BadZipFile, OSError, ValueError) as exc:
         raise ExcelImportError(["خواندن فایل Excel ناموفق بود."]) from exc
 
     errors = []

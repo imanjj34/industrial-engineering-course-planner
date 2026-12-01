@@ -1,0 +1,25 @@
+{% extends "admin/base.html" %}
+{% block title %}ورود مدیر{% endblock %}
+{% block content %}
+<div class="row justify-content-center">
+  <div class="col-md-6 col-lg-4">
+    <div class="card border-0">
+      <div class="card-body p-4">
+        <h1 class="h4 mb-4">ورود مدیر</h1>
+        <form method="post">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <div class="mb-3">
+            <label class="form-label" for="username">نام کاربری</label>
+            <input class="form-control" id="username" name="username" autocomplete="username" required>
+          </div>
+          <div class="mb-4">
+            <label class="form-label" for="password">رمز عبور</label>
+            <input class="form-control" id="password" name="password" type="password" autocomplete="current-password" required>
+          </div>
+          <button class="btn btn-primary w-100" type="submit">ورود</button>
+        </form>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}

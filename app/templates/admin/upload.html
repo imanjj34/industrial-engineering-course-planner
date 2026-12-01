@@ -1,0 +1,40 @@
+{% extends "admin/base.html" %}
+{% block title %}بارگذاری ترم{% endblock %}
+{% block content %}
+<div class="row g-4">
+  <div class="col-lg-8">
+    <section class="card border-0">
+      <div class="card-body p-4">
+        <h1 class="h4 mb-2">بارگذاری فایل ترم</h1>
+        <p class="text-secondary">فقط فایل Excel با پسوند ‎.xlsx و حداکثر حجم {{ config.MAX_CONTENT_LENGTH // (1024 * 1024) }} مگابایت پذیرفته می‌شود.</p>
+        <form method="post" enctype="multipart/form-data">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <div class="mb-3">
+            <label class="form-label" for="workbook">فایل Excel</label>
+            <input class="form-control" id="workbook" name="workbook" type="file" accept=".xlsx" required>
+          </div>
+          <button class="btn btn-primary" type="submit">اعتبارسنجی و بارگذاری</button>
+          <a class="btn btn-outline-secondary me-2" href="{{ url_for('admin.sample_workbook') }}">دانلود فایل نمونه</a>
+        </form>
+      </div>
+    </section>
+    {% if errors %}
+    <section class="card border-0 mt-4">
+      <div class="card-body p-4">
+        <h2 class="h5 text-danger">خطاهای فایل</h2>
+        <div class="table-responsive">
+          <table class="table table-bordered table-striped align-middle mb-0">
+            <thead><tr><th scope="col">شیت</th><th scope="col">ردیف</th><th scope="col">شرح خطا</th></tr></thead>
+            <tbody>
+              {% for error in errors %}
+              <tr><td>{{ error.sheet }}</td><td>{{ error.row }}</td><td>{{ error.message }}</td></tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}
