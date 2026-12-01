@@ -5,7 +5,15 @@ from functools import wraps
 from flask import flash, redirect, render_template, request, session, url_for
 
 from ...extensions import db, limiter
-from ...models import Course, PassedCourse, Student
+from ...models import (
+    Course,
+    Dependency,
+    Offering,
+    PassedCourse,
+    PreRegistered,
+    Student,
+)
+from ...services.rules import available_courses, max_units, resolve_selection, total_units
 from . import student_bp
 
 
@@ -63,6 +71,58 @@ def profile():
         student=student,
         grouped_courses=grouped_courses,
         passed_codes=passed_codes,
+    )
+
+
+@student_bp.route("/courses", methods=("GET", "POST"))
+@student_required
+def courses():
+    student_code = session["student_code"]
+    student = db.session.get(Student, student_code)
+    all_courses = Course.query.order_by(
+        Course.term_number.is_(None), Course.term_number, Course.name
+    ).all()
+    dependencies = Dependency.query.all()
+    passed_codes = {
+        row.course_code
+        for row in PassedCourse.query.filter_by(student_code=student_code)
+    }
+    preregistered_codes = {
+        course_code
+        for (course_code,) in db.session.query(Offering.course_code)
+        .join(PreRegistered, PreRegistered.offering_id == Offering.id)
+        .filter(PreRegistered.student_code == student_code)
+    }
+    availability = available_courses(
+        all_courses, dependencies, passed_codes, preregistered_codes
+    )
+    unit_limit = max_units(student.previous_gpa)
+    selected_courses = []
+    selection_messages = []
+    invalid_selection = False
+
+    if request.method == "POST":
+        selected_codes = request.form.getlist("course_codes")
+        eligible_codes = {course.code for course in availability.courses}
+        if not set(selected_codes) <= eligible_codes:
+            invalid_selection = True
+        else:
+            courses_by_code = {course.code: course for course in all_courses}
+            selected = [courses_by_code[code] for code in selected_codes]
+            selected_courses, selection_messages = resolve_selection(
+                selected, dependencies, passed_codes
+            )
+
+    selected_units = total_units(selected_courses)
+    return render_template(
+        "student/courses.html",
+        availability=availability,
+        selected_courses=selected_courses,
+        selection_messages=selection_messages,
+        selected_units=selected_units,
+        unit_limit=unit_limit,
+        over_unit_limit=selected_units > unit_limit,
+        invalid_selection=invalid_selection,
     )
 
 

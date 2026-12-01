@@ -7,7 +7,7 @@ from sqlalchemy import inspect
 
 from app import create_app
 from app.extensions import db
-from app.models import Course, PassedCourse, Student
+from app.models import Course, Offering, PassedCourse, PreRegistered, Student
 
 
 @pytest.fixture
@@ -225,6 +225,57 @@ def test_profile_rejects_unknown_passed_course_codes_without_overwriting_data(
     with student_app.app_context():
         assert db.session.get(Student, "12345678").previous_gpa == 15
         assert [row.course_code for row in PassedCourse.query.all()] == ["1234567"]
+
+
+def test_courses_page_marks_preregistration_and_warns_above_unit_limit(student_app):
+    client = student_app.test_client()
+    login(client)
+    with student_app.app_context():
+        db.session.add_all(
+            [
+                Course(
+                    code="1234567",
+                    name="درس پیش‌ثبت‌نام",
+                    total_units=8,
+                    course_type="اصلی",
+                ),
+                Course(
+                    code="2345678",
+                    name="درس دیگر",
+                    total_units=7,
+                    course_type="اصلی",
+                ),
+            ]
+        )
+        student = db.session.get(Student, "12345678")
+        student.previous_gpa = 11.99
+        offering = Offering(
+            course_code="1234567",
+            group_number="1",
+            instructor="استاد",
+        )
+        db.session.add(offering)
+        db.session.flush()
+        db.session.add(PreRegistered(student_code=student.student_code, offering_id=offering.id))
+        db.session.commit()
+
+    response = client.get("/courses")
+    assert response.status_code == 200
+    assert response.data.index("درس پیش‌ثبت‌نام".encode()) < response.data.index(
+        "درس دیگر".encode()
+    )
+    assert "پیش‌ثبت‌نام‌شده".encode() in response.data
+
+    submitted = client.post(
+        "/courses",
+        data={
+            "csrf_token": csrf_token(client, "/courses"),
+            "course_codes": ["1234567", "2345678"],
+        },
+    )
+    assert submitted.status_code == 200
+    assert "مجموع انتخاب نهایی: 15 واحد".encode() in submitted.data
+    assert "از سقف 14 واحد بیشتر است".encode() in submitted.data
 
 
 def test_existing_stage_two_database_gets_term_column_without_data_loss(tmp_path):

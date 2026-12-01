@@ -1,0 +1,69 @@
+{% extends "student/base.html" %}
+{% block title %}دروس قابل اخذ{% endblock %}
+{% block content %}
+<div class="row justify-content-center">
+  <div class="col-12 col-lg-10">
+    <h1 class="h4 mb-1">دروس قابل اخذ</h1>
+    <p class="text-secondary mb-4">حداکثر واحد مجاز شما {{ unit_limit }} واحد است.</p>
+
+    {% for message in selection_messages %}
+    <div class="alert alert-warning" role="status">{{ message }}</div>
+    {% endfor %}
+    {% if invalid_selection %}
+    <div class="alert alert-danger" role="alert">انتخاب نامعتبر ارسال شد؛ دوباره از فهرست درس‌ها انتخاب کنید.</div>
+    {% endif %}
+
+    <form method="post">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <section class="card border-0 mb-4">
+        <div class="card-body p-4">
+          <h2 class="h5">درس‌های قابل اخذ</h2>
+          {% if availability.courses %}
+          <div class="row g-2">
+            {% for course in availability.courses %}
+            <div class="col-12 col-sm-6 col-lg-4">
+              <label class="course-card form-check border rounded-3 p-3 d-flex gap-2">
+                <input class="form-check-input mt-1" type="checkbox" name="course_codes"
+                       value="{{ course.code }}"
+                       {% if course in selected_courses %}checked{% endif %}>
+                <span>
+                  <span class="d-block fw-semibold">{{ course.name }}</span>
+                  <span class="small text-secondary">{{ course.code }} · {{ course.total_units }} واحد</span>
+                  {% if course.code in availability.preregistered %}
+                  <span class="badge text-bg-primary mt-1">پیش‌ثبت‌نام‌شده</span>
+                  {% endif %}
+                </span>
+              </label>
+            </div>
+            {% endfor %}
+          </div>
+          {% else %}
+          <p class="text-secondary mb-0">در حال حاضر درسی برای اخذ وجود ندارد.</p>
+          {% endif %}
+          <button class="btn btn-primary mt-3" type="submit">محاسبهٔ انتخاب‌ها</button>
+        </div>
+      </section>
+    </form>
+
+    {% if availability.reasons %}
+    <section class="card border-0 mb-4">
+      <div class="card-body p-4">
+        <h2 class="h5">درس‌های غیرقابل اخذ</h2>
+        <ul class="mb-0">
+          {% for code, reason in availability.reasons.items() %}
+          <li>{{ code }}: {{ reason }}</li>
+          {% endfor %}
+        </ul>
+      </div>
+    </section>
+    {% endif %}
+
+    {% if request.method == "POST" and not invalid_selection %}
+    <div class="alert {% if over_unit_limit %}alert-warning{% else %}alert-info{% endif %}" role="status">
+      مجموع انتخاب نهایی: {{ selected_units }} واحد
+      {% if over_unit_limit %}؛ این مقدار از سقف {{ unit_limit }} واحد بیشتر است.{% endif %}
+    </div>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}
