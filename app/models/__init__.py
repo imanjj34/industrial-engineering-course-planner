@@ -1,0 +1,112 @@
+from datetime import datetime
+
+from ..extensions import db
+
+
+class Course(db.Model):
+    __tablename__ = "courses"
+
+    code = db.Column(db.String(7), primary_key=True)
+    name = db.Column(db.String(200), nullable=False)
+    total_units = db.Column(db.Integer, nullable=False)
+    practical_units = db.Column(db.Integer, nullable=False, default=0)
+    course_type = db.Column(db.String(20), nullable=False)
+
+
+class Dependency(db.Model):
+    __tablename__ = "dependencies"
+    __table_args__ = (
+        db.UniqueConstraint(
+            "course_code", "related_code", "type", name="uq_dependency_pair_type"
+        ),
+        db.CheckConstraint("type IN ('prereq', 'coreq')", name="ck_dependency_type"),
+    )
+
+    id = db.Column(db.Integer, primary_key=True)
+    course_code = db.Column(db.String(7), db.ForeignKey("courses.code"), nullable=False)
+    related_code = db.Column(db.String(7), db.ForeignKey("courses.code"), nullable=False)
+    type = db.Column(db.String(10), nullable=False)
+
+
+class Offering(db.Model):
+    __tablename__ = "offerings"
+    __table_args__ = (
+        db.UniqueConstraint("course_code", "group_number", name="uq_offering_group"),
+    )
+
+    id = db.Column(db.Integer, primary_key=True)
+    course_code = db.Column(db.String(7), db.ForeignKey("courses.code"), nullable=False)
+    group_number = db.Column(db.String(20), nullable=False)
+    instructor = db.Column(db.String(120), nullable=False)
+
+    sessions = db.relationship(
+        "Session", backref="offering", cascade="all, delete-orphan"
+    )
+    exams = db.relationship("Exam", backref="offering", cascade="all, delete-orphan")
+
+
+class Session(db.Model):
+    __tablename__ = "sessions"
+    __table_args__ = (
+        db.CheckConstraint("week_parity IS NULL OR week_parity IN ('even', 'odd')"),
+    )
+
+    id = db.Column(db.Integer, primary_key=True)
+    offering_id = db.Column(db.Integer, db.ForeignKey("offerings.id"), nullable=False)
+    day = db.Column(db.String(20), nullable=False)
+    start_time = db.Column(db.Time, nullable=False)
+    end_time = db.Column(db.Time, nullable=False)
+    week_parity = db.Column(db.String(4), nullable=True)
+
+
+class Exam(db.Model):
+    __tablename__ = "exams"
+
+    id = db.Column(db.Integer, primary_key=True)
+    offering_id = db.Column(db.Integer, db.ForeignKey("offerings.id"), nullable=False)
+    date = db.Column(db.Date, nullable=False)
+    start_time = db.Column(db.Time, nullable=False)
+    end_time = db.Column(db.Time, nullable=False)
+
+
+class Student(db.Model):
+    __tablename__ = "students"
+
+    student_code = db.Column(db.String(30), primary_key=True)
+    previous_gpa = db.Column(db.Float, nullable=True)
+
+
+class PassedCourse(db.Model):
+    __tablename__ = "passed_courses"
+
+    student_code = db.Column(
+        db.String(30), db.ForeignKey("students.student_code"), primary_key=True
+    )
+    course_code = db.Column(
+        db.String(7), db.ForeignKey("courses.code"), primary_key=True
+    )
+
+
+class PreRegistered(db.Model):
+    __tablename__ = "pre_registered"
+
+    student_code = db.Column(
+        db.String(30), db.ForeignKey("students.student_code"), primary_key=True
+    )
+    offering_id = db.Column(
+        db.Integer, db.ForeignKey("offerings.id"), primary_key=True
+    )
+
+
+class DraftPlan(db.Model):
+    __tablename__ = "draft_plans"
+
+    id = db.Column(db.Integer, primary_key=True)
+    student_code = db.Column(
+        db.String(30), db.ForeignKey("students.student_code"), nullable=False
+    )
+    name = db.Column(db.String(120), nullable=False, default="پیش‌نویس")
+    plan_data = db.Column(db.JSON, nullable=False, default=list)
+    updated_at = db.Column(
+        db.DateTime, nullable=False, default=datetime.utcnow, onupdate=datetime.utcnow
+    )
