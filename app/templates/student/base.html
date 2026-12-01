@@ -23,6 +23,7 @@
       {% if session.get('student_code') %}
       <div class="d-flex align-items-center gap-3">
         <a class="link-primary text-decoration-none" href="{{ url_for('student.courses') }}">دروس قابل اخذ</a>
+        <a class="link-primary text-decoration-none" href="{{ url_for('student.planner') }}">برنامه‌ریز</a>
         <form method="post" action="{{ url_for('student.logout') }}">
           <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
           <button class="btn btn-outline-secondary btn-sm" type="submit">خروج</button>

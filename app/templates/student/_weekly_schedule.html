@@ -1,0 +1,42 @@
+<div class="table-responsive">
+  <table class="table table-bordered align-middle text-center weekly-schedule">
+    <thead class="table-light">
+      <tr>
+        {% for day in schedule %}
+        <th scope="col">{{ day }}</th>
+        {% endfor %}
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        {% for day, entries in schedule.items() %}
+        <td class="schedule-day">
+          {% for entry in entries %}
+          <div class="schedule-entry border rounded p-2 mb-2 text-start">
+            <strong class="d-block">{{ entry.course_name }}</strong>
+            <span class="d-block small">گروه {{ entry.group_number }} · {{ entry.instructor }}</span>
+            <span class="d-block small">{{ entry.start_time.strftime("%H:%M") }} تا {{ entry.end_time.strftime("%H:%M") }}</span>
+            {% if entry.week_parity %}
+            <span class="d-block small">هفتهٔ {{ "زوج" if entry.week_parity == "even" else "فرد" }}</span>
+            {% endif %}
+            {% if preferred_instructors.get(entry.course_code) == entry.instructor %}
+            <span class="badge text-bg-success mt-1">استاد ترجیحی</span>
+            {% endif %}
+          </div>
+          {% else %}
+          <span class="text-secondary small">کلاسی ثبت نشده</span>
+          {% endfor %}
+        </td>
+        {% endfor %}
+      </tr>
+    </tbody>
+  </table>
+</div>
+{% if other_days %}
+<div class="alert alert-warning mt-3">
+  <strong>جلسه در روزهای خارج از جدول هفتگی:</strong>
+  {% for day, entries in other_days.items() %}
+    <div>{{ day }}: {% for entry in entries %}{{ entry.course_name }} ({{ entry.start_time.strftime("%H:%M") }} تا {{ entry.end_time.strftime("%H:%M") }}){% if not loop.last %}، {% endif %}{% endfor %}</div>
+  {% endfor %}
+</div>
+{% endif %}

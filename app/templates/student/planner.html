@@ -1,0 +1,149 @@
+{% extends "student/base.html" %}
+{% block title %}برنامه‌ریز انتخاب واحد{% endblock %}
+{% block content %}
+<div class="row justify-content-center">
+  <div class="col-12 col-xl-11">
+    <div class="d-flex flex-wrap justify-content-between align-items-start gap-3 mb-3">
+      <div>
+        <h1 class="h4 mb-1">برنامه‌ریز انتخاب واحد</h1>
+        <p class="text-secondary mb-0">گروه هر درس را انتخاب کنید؛ تداخل‌ها فقط هشدار هستند.</p>
+      </div>
+      <a class="btn btn-outline-primary" href="{{ url_for('student.planner_print') }}" target="_blank" rel="noopener">
+        چاپ یا ذخیرهٔ PDF
+      </a>
+    </div>
+
+    <form method="post" id="planner-form">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <section class="card border-0 mb-4">
+        <div class="card-body p-4">
+          <div class="row align-items-end g-3 mb-3">
+            <div class="col-12 col-md-6">
+              <label class="form-label" for="instructor-filter">نمایش گروه‌های استاد</label>
+              <select class="form-select" id="instructor-filter" name="instructor_filter">
+                <option value="">همهٔ استادان</option>
+                {% set all_instructors = [] %}
+                {% for course_offerings in offerings_by_course.values() %}
+                  {% for offering in course_offerings %}
+                    {% if offering.instructor not in all_instructors %}
+                      {% set _ = all_instructors.append(offering.instructor) %}
+                    {% endif %}
+                  {% endfor %}
+                {% endfor %}
+                {% for instructor in all_instructors|sort %}
+                <option value="{{ instructor }}" {% if instructor_filter == instructor %}selected{% endif %}>فقط {{ instructor }}</option>
+                {% endfor %}
+              </select>
+            </div>
+            <div class="col-12 col-md-6 text-md-start">
+              <span class="badge text-bg-primary fs-6">{{ unit_count }} از {{ unit_limit }} واحد</span>
+              {% if over_unit_limit %}
+              <span class="text-warning-emphasis">مجموع از سقف واحد بیشتر است.</span>
+              {% endif %}
+            </div>
+          </div>
+
+          {% if offerings_by_course %}
+          <div class="row g-3">
+            {% for course_code, course_offerings in offerings_by_course.items() %}
+            {% set course = course_offerings[0] %}
+            <div class="col-12 col-lg-6">
+              <section class="border rounded-3 p-3 h-100 planner-course">
+                <h2 class="h6 mb-1">{{ course.course_name }}</h2>
+                <div class="small text-secondary mb-2">{{ course.course_code }} · {{ course.total_units }} واحد</div>
+                <div class="small fw-semibold mb-1">گروه و استاد</div>
+                <label class="form-check border rounded p-2 mb-2 offering-choice" data-instructor="">
+                  <input class="form-check-input offering-radio" type="radio" name="offering_{{ course_code }}" value=""
+                         {% if not course_offerings|selectattr("id", "in", selected_ids)|list %}checked{% endif %}>
+                  <span class="form-check-label">بدون انتخاب</span>
+                </label>
+                {% for offering in course_offerings %}
+                <label class="form-check border rounded p-2 mb-2 offering-choice"
+                       data-instructor="{{ offering.instructor }}">
+                  <input class="form-check-input offering-radio" type="radio" name="offering_{{ course_code }}"
+                         value="{{ offering.id }}" {% if offering.id in selected_ids %}checked{% endif %}>
+                  <span class="form-check-label">
+                    گروه {{ offering.group_number }} · {{ offering.instructor }}
+                    {% if offering.sessions %}
+                    <span class="d-block small text-secondary">
+                      {% for class_session in offering.sessions %}
+                      {{ class_session.day }} {{ class_session.start_time.strftime("%H:%M") }}–{{ class_session.end_time.strftime("%H:%M") }}{% if not loop.last %}، {% endif %}
+                      {% endfor %}
+                    </span>
+                    {% else %}
+                    <span class="d-block small text-secondary">زمان کلاس ثبت نشده</span>
+                    {% endif %}
+                  </span>
+                </label>
+                {% endfor %}
+                <label class="form-label small mt-1" for="preferred-{{ course_code }}">استاد ترجیحی این درس</label>
+                <select class="form-select form-select-sm preferred-instructor" id="preferred-{{ course_code }}"
+                        name="preferred_{{ course_code }}">
+                  <option value="">بدون ترجیح</option>
+                  {% for instructor in course_offerings|map(attribute="instructor")|unique|sort %}
+                  <option value="{{ instructor }}" {% if preferred_instructors.get(course_code) == instructor %}selected{% endif %}>
+                    {{ instructor }}
+                  </option>
+                  {% endfor %}
+                </select>
+              </section>
+            </div>
+            {% endfor %}
+          </div>
+          {% else %}
+          <p class="text-secondary mb-0">برای درس‌های قابل اخذ گروهی تعریف نشده است.</p>
+          {% endif %}
+          <button class="btn btn-primary mt-4" type="submit">ذخیرهٔ پیش‌نویس</button>
+        </div>
+      </section>
+    </form>
+
+    {% if conflicts %}
+    <section class="card border-warning mb-4">
+      <div class="card-body">
+        <h2 class="h5 text-warning-emphasis">هشدارهای تداخل (انتخاب شما ذخیره می‌شود)</h2>
+        <ul class="mb-0">
+          {% for conflict in conflicts %}
+          <li>
+            {% if conflict.kind == "class" %}
+              تداخل کلاس {{ conflict.course_a }} (گروه {{ conflict.group_a }}) و {{ conflict.course_b }} (گروه {{ conflict.group_b }})،
+              {{ conflict.day }}، {{ conflict.start_time.strftime("%H:%M") }} تا {{ conflict.end_time.strftime("%H:%M") }}
+            {% else %}
+              تداخل امتحان {{ conflict.course_a }} (گروه {{ conflict.group_a }}) و {{ conflict.course_b }} (گروه {{ conflict.group_b }})،
+              {{ conflict.date.strftime("%Y/%m/%d") }}، {{ conflict.start_time.strftime("%H:%M") }} تا {{ conflict.end_time.strftime("%H:%M") }}
+            {% endif %}
+          </li>
+          {% endfor %}
+        </ul>
+      </div>
+    </section>
+    {% endif %}
+
+    <section class="card border-0 mb-4">
+      <div class="card-body p-3 p-md-4">
+        <div class="d-flex justify-content-between align-items-center mb-3">
+          <h2 class="h5 mb-0">جدول هفتگی</h2>
+          <span class="text-secondary">{{ selected_offerings|length }} درس · {{ unit_count }} واحد</span>
+        </div>
+        {% with preferred_instructors=preferred_instructors %}
+          {% include "student/_weekly_schedule.html" %}
+        {% endwith %}
+      </div>
+    </section>
+  </div>
+</div>
+<script>
+  (() => {
+    const filter = document.getElementById("instructor-filter");
+    const applyFilter = () => {
+      document.querySelectorAll(".offering-choice").forEach((choice) => {
+        const radio = choice.querySelector(".offering-radio");
+        choice.hidden = Boolean(filter.value) &&
+          choice.dataset.instructor !== filter.value && !radio.checked;
+      });
+    };
+    filter.addEventListener("change", applyFilter);
+    applyFilter();
+  })();
+</script>
+{% endblock %}
