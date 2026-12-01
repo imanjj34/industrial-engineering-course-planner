@@ -99,6 +99,17 @@ class PreRegistered(db.Model):
     )
 
 
+class PreRegisteredCourse(db.Model):
+    __tablename__ = "pre_registered_courses"
+
+    student_code = db.Column(
+        db.String(30), db.ForeignKey("students.student_code"), primary_key=True
+    )
+    course_code = db.Column(
+        db.String(7), db.ForeignKey("courses.code"), primary_key=True
+    )
+
+
 class DraftPlan(db.Model):
     __tablename__ = "draft_plans"
 

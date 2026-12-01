@@ -1,13 +1,23 @@
+from io import BytesIO
 import re
 import sqlite3
 from uuid import uuid4
 
 import pytest
+from flask import request
 from sqlalchemy import inspect
 
 from app import create_app
 from app.extensions import db
-from app.models import Course, Offering, PassedCourse, PreRegistered, Student
+from app.models import (
+    Course,
+    Offering,
+    PassedCourse,
+    PreRegistered,
+    PreRegisteredCourse,
+    Student,
+)
+from app.services.golestan_parser import ParsedGolestanPdf
 
 
 @pytest.fixture
@@ -225,6 +235,130 @@ def test_profile_rejects_unknown_passed_course_codes_without_overwriting_data(
     with student_app.app_context():
         assert db.session.get(Student, "12345678").previous_gpa == 15
         assert [row.course_code for row in PassedCourse.query.all()] == ["1234567"]
+
+
+def test_transcript_import_previews_in_memory_and_saves_only_confirmed_codes_and_gpa(
+    student_app, monkeypatch
+):
+    client = student_app.test_client()
+    login(client)
+    with student_app.app_context():
+        db.session.add_all(
+            [
+                Course(code="1234567", name="ریاضی", total_units=3, course_type="پایه"),
+                Course(code="2345678", name="فیزیک", total_units=4, course_type="پایه"),
+            ]
+        )
+        db.session.commit()
+
+    def parse_uploaded_pdf(pdf_bytes):
+        assert pdf_bytes == b"%PDF-memory-only"
+        assert isinstance(request.files["pdf"].stream, BytesIO)
+        return ParsedGolestanPdf(
+            source="transcript",
+            student_code="12345678",
+            course_codes=("1234567", "2345678"),
+            gpa=16.25,
+            units=7,
+            reported_units=7,
+            warnings=(),
+        )
+
+    monkeypatch.setattr(
+        "app.blueprints.student.views.parse_transcript_pdf", parse_uploaded_pdf
+    )
+    preview = client.post(
+        "/profile/import",
+        data={
+            "csrf_token": csrf_token(client, "/profile"),
+            "source": "transcript",
+            "pdf": (BytesIO(b"%PDF-memory-only"), "transcript.pdf"),
+        },
+        content_type="multipart/form-data",
+    )
+    assert preview.status_code == 200
+    assert "منبع: کارنامه دانشجو".encode() in preview.data
+    assert "معدل ترم قبلت 16.25".encode() in preview.data
+    assert b'name="course_codes" value="1234567"' in preview.data
+    with student_app.app_context():
+        assert PassedCourse.query.count() == 0
+        assert db.session.get(Student, "12345678").previous_gpa is None
+
+    saved = client.post(
+        "/profile/import/confirm",
+        data={
+            "csrf_token": csrf_token(client, "/profile"),
+            "source": "transcript",
+            "course_codes": ["2345678", ""],
+            "previous_gpa": "16.25",
+        },
+        follow_redirects=True,
+    )
+    assert "کد درس‌های گذرانده و معدل ذخیره شد".encode() in saved.data
+    with student_app.app_context():
+        assert db.session.get(Student, "12345678").previous_gpa == 16.25
+        assert [row.course_code for row in PassedCourse.query.order_by(PassedCourse.course_code)] == [
+            "2345678",
+        ]
+
+
+def test_preregistration_import_saves_course_codes_without_overwriting_profile(
+    student_app, monkeypatch
+):
+    client = student_app.test_client()
+    login(client)
+    with student_app.app_context():
+        db.session.add(
+            Course(code="1234567", name="ریاضی", total_units=3, course_type="پایه")
+        )
+        student = db.session.get(Student, "12345678")
+        student.previous_gpa = 15
+        db.session.commit()
+
+    def parse_uploaded_pdf(_pdf_bytes):
+        assert isinstance(request.files["pdf"].stream, BytesIO)
+        return ParsedGolestanPdf(
+            source="preregistration",
+            student_code=None,
+            course_codes=("1234567",),
+            gpa=None,
+            units=3,
+            reported_units=3,
+            warnings=(),
+        )
+
+    monkeypatch.setattr(
+        "app.blueprints.student.views.parse_preregistration_pdf", parse_uploaded_pdf
+    )
+    preview = client.post(
+        "/profile/import",
+        data={
+            "csrf_token": csrf_token(client, "/profile"),
+            "source": "preregistration",
+            "pdf": (BytesIO(b"%PDF-memory-only"), "preregistration.pdf"),
+        },
+        content_type="multipart/form-data",
+    )
+    assert preview.status_code == 200
+    assert "منبع: نتیجه ثبت‌نام مقدماتی".encode() in preview.data
+
+    saved = client.post(
+        "/profile/import/confirm",
+        data={
+            "csrf_token": csrf_token(client, "/profile"),
+            "source": "preregistration",
+            "course_codes": ["1234567"],
+        },
+        follow_redirects=True,
+    )
+    assert "کد درس‌های پیش‌ثبت‌نامی ذخیره شد".encode() in saved.data
+    with student_app.app_context():
+        assert db.session.get(Student, "12345678").previous_gpa == 15
+        assert PassedCourse.query.count() == 0
+        assert [row.course_code for row in PreRegisteredCourse.query.all()] == [
+            "1234567"
+        ]
+    assert "پیش‌ثبت‌نام‌شده".encode() in client.get("/courses").data
 
 
 def test_courses_page_marks_preregistration_and_warns_above_unit_limit(student_app):

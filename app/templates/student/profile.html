@@ -3,6 +3,100 @@
 {% block content %}
 <div class="row justify-content-center">
   <div class="col-12 col-lg-10">
+    <section class="card border-0 mb-4">
+      <div class="card-body p-4">
+        <h2 class="h5">ورود اطلاعات از PDF</h2>
+        <p class="text-secondary">فایل فقط در حافظه پردازش می‌شود و ذخیره نمی‌شود.</p>
+        <div class="row g-3">
+          <div class="col-12 col-md-6">
+            <form method="post" action="{{ url_for('student.preview_profile_import') }}"
+                  enctype="multipart/form-data">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+              <input type="hidden" name="source" value="transcript">
+              <label class="form-label" for="transcript-pdf">کارنامه دانشجو</label>
+              <input class="form-control mb-2" id="transcript-pdf" name="pdf" type="file"
+                     accept=".pdf,application/pdf" required>
+              <button class="btn btn-outline-primary" type="submit">پیش‌نمایش کارنامه</button>
+            </form>
+          </div>
+          <div class="col-12 col-md-6">
+            <form method="post" action="{{ url_for('student.preview_profile_import') }}"
+                  enctype="multipart/form-data">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+              <input type="hidden" name="source" value="preregistration">
+              <label class="form-label" for="preregistration-pdf">نتیجه ثبت‌نام مقدماتی</label>
+              <input class="form-control mb-2" id="preregistration-pdf" name="pdf" type="file"
+                     accept=".pdf,application/pdf" required>
+              <button class="btn btn-outline-primary" type="submit">پیش‌نمایش پیش‌ثبت‌نام</button>
+            </form>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    {% if import_preview %}
+    <section class="card border-primary mb-4">
+      <div class="card-body p-4">
+        <h2 class="h5">پیش‌نمایش · منبع: {% if import_preview.source == "transcript" %}کارنامه دانشجو{% else %}نتیجه ثبت‌نام مقدماتی{% endif %}</h2>
+        {% if import_preview.source == "transcript" %}
+        <p>این‌ها را گذرانده‌ای و معدل ترم قبلت {{ "%.2f"|format(import_preview.gpa) }} است؛ درست است؟</p>
+        {% else %}
+        <p>این‌ها درس‌های پیش‌ثبت‌نامی هستند؛ درست است؟</p>
+        {% endif %}
+        <p class="text-secondary">
+          جمع واحد دروس: {{ import_preview.units }} · جمع اعلام‌شده در فایل: {{ import_preview.reported_units }}
+        </p>
+        {% if import_preview.warnings %}
+          {% for warning in import_preview.warnings %}
+          <div class="alert alert-warning" role="alert">{{ warning }}</div>
+          {% endfor %}
+        {% else %}
+          <div class="alert alert-success" role="status">جمع واحدها با مقدار اعلام‌شده در فایل مطابقت دارد.</div>
+        {% endif %}
+        <form method="post" action="{{ url_for('student.confirm_profile_import') }}">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <input type="hidden" name="source" value="{{ import_preview.source }}">
+          <div id="import-course-codes" class="row g-2 mb-3">
+            {% for code in import_preview.course_codes %}
+            <div class="col-12 col-sm-6 col-md-4 import-course-code">
+              <label class="form-label small">کد درس</label>
+              <input class="form-control" name="course_codes" value="{{ code }}" maxlength="7"
+                     inputmode="numeric" pattern="[0-9]{7}" aria-label="کد درس">
+            </div>
+            {% endfor %}
+            <div class="col-12 col-sm-6 col-md-4 import-course-code">
+              <label class="form-label small">افزودن کد درس</label>
+              <input class="form-control" name="course_codes" maxlength="7" inputmode="numeric"
+                     pattern="[0-9]{7}" aria-label="کد درس جدید">
+            </div>
+          </div>
+          <button class="btn btn-outline-secondary btn-sm mb-3" id="add-import-course-code"
+                  type="button">افزودن کد دیگر</button>
+          {% if import_preview.source == "transcript" %}
+          <div class="mb-3" style="max-width: 20rem">
+            <label class="form-label" for="import-previous-gpa">معدل ترم قبل</label>
+            <input class="form-control" id="import-previous-gpa" name="previous_gpa" type="number"
+                   min="0" max="20" step="0.01" value="{{ import_preview.gpa }}" required>
+          </div>
+          {% endif %}
+          <button class="btn btn-primary" type="submit">تأیید و ذخیره</button>
+          <a class="btn btn-link" href="{{ url_for('student.profile') }}">لغو</a>
+        </form>
+      </div>
+    </section>
+    <script>
+      document.getElementById("add-import-course-code").addEventListener("click", () => {
+        const container = document.getElementById("import-course-codes");
+        const field = document.createElement("div");
+        field.className = "col-12 col-sm-6 col-md-4 import-course-code";
+        field.innerHTML = '<label class="form-label small">کد درس</label>' +
+          '<input class="form-control" name="course_codes" maxlength="7" inputmode="numeric" ' +
+          'pattern="[0-9]{7}" aria-label="کد درس جدید">';
+        container.appendChild(field);
+      });
+    </script>
+    {% endif %}
+
     <form method="post" action="{{ url_for('student.save_profile') }}">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <section class="card border-0 mb-4">

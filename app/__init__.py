@@ -1,6 +1,7 @@
 from collections.abc import Mapping
+from io import BytesIO
 
-from flask import Flask
+from flask import Flask, Request
 from sqlalchemy import inspect, text
 from werkzeug.security import generate_password_hash
 
@@ -8,8 +9,16 @@ from .config import Config
 from .extensions import csrf, db, limiter
 
 
+class MemoryOnlyRequest(Request):
+    def _get_file_stream(
+        self, total_content_length, filename, content_type, content_length=None
+    ):
+        return BytesIO()
+
+
 def create_app(config_object=None):
     app = Flask(__name__, instance_relative_config=True)
+    app.request_class = MemoryOnlyRequest
     app.config.from_object(Config)
     if config_object is not None:
         if isinstance(config_object, Mapping):
@@ -33,6 +42,14 @@ def create_app(config_object=None):
     from .blueprints.admin import views  # noqa: F401
     from .blueprints.student import student_bp
     from .blueprints.student import views as student_views  # noqa: F401
+
+    with app.app_context():
+        existing_tables = set(inspect(db.engine).get_table_names())
+        if {"courses", "students"} <= existing_tables:
+            db.metadata.create_all(
+                db.engine,
+                tables=[models.PreRegisteredCourse.__table__],
+            )
 
     app.register_blueprint(student_bp)
     app.register_blueprint(admin_bp, url_prefix="/admin")

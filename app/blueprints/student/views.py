@@ -1,6 +1,7 @@
 import math
 import re
 from functools import wraps
+from pathlib import Path
 
 from flask import flash, redirect, render_template, request, session, url_for
 
@@ -12,7 +13,14 @@ from ...models import (
     Offering,
     PassedCourse,
     PreRegistered,
+    PreRegisteredCourse,
     Student,
+)
+from ...services.golestan_parser import (
+    GolestanParseError,
+    normalize_text,
+    parse_preregistration_pdf,
+    parse_transcript_pdf,
 )
 from ...services.rules import available_courses, max_units, resolve_selection, total_units
 from ...services.scheduler import display_day, find_conflicts
@@ -57,6 +65,10 @@ def login():
 @student_bp.get("/profile")
 @student_required
 def profile():
+    return _render_profile()
+
+
+def _render_profile(import_preview=None):
     student = db.session.get(Student, session["student_code"])
     courses = Course.query.order_by(
         Course.term_number.is_(None), Course.term_number, Course.name
@@ -74,7 +86,105 @@ def profile():
         student=student,
         grouped_courses=grouped_courses,
         passed_codes=passed_codes,
+        import_preview=import_preview,
     )
+
+
+@student_bp.post("/profile/import")
+@student_required
+def preview_profile_import():
+    source = request.form.get("source")
+    uploaded_pdf = request.files.get("pdf")
+    if source not in {"transcript", "preregistration"}:
+        flash("نوع فایل مشخص نشده است.", "danger")
+        return redirect(url_for("student.profile"))
+    if (
+        uploaded_pdf is None
+        or not uploaded_pdf.filename
+        or Path(uploaded_pdf.filename).suffix.casefold() != ".pdf"
+    ):
+        flash("یک فایل PDF انتخاب کنید.", "danger")
+        return redirect(url_for("student.profile"))
+
+    try:
+        parsed = (
+            parse_transcript_pdf(uploaded_pdf.stream.read())
+            if source == "transcript"
+            else parse_preregistration_pdf(uploaded_pdf.stream.read())
+        )
+    except GolestanParseError as error:
+        flash(str(error), "danger")
+        return redirect(url_for("student.profile"))
+
+    if source == "transcript" and parsed.student_code != session["student_code"]:
+        flash("کد دانشجویی کارنامه با حساب واردشده مطابقت ندارد.", "danger")
+        return redirect(url_for("student.profile"))
+
+    import_preview = {
+        "source": parsed.source,
+        "course_codes": parsed.course_codes,
+        "gpa": parsed.gpa,
+        "units": parsed.units,
+        "reported_units": parsed.reported_units,
+        "warnings": parsed.warnings,
+    }
+    return _render_profile(import_preview)
+
+
+@student_bp.post("/profile/import/confirm")
+@student_required
+def confirm_profile_import():
+    source = request.form.get("source")
+    if source not in {"transcript", "preregistration"}:
+        flash("نوع فایل برای ذخیره معتبر نیست.", "danger")
+        return redirect(url_for("student.profile"))
+
+    course_codes = {
+        normalize_text(value).strip()
+        for value in request.form.getlist("course_codes")
+        if normalize_text(value).strip()
+    }
+    if not course_codes or any(
+        re.fullmatch(r"[0-9]{7}", code) is None for code in course_codes
+    ):
+        flash("کدهای درس باید هفت‌رقمی باشند.", "danger")
+        return redirect(url_for("student.profile"))
+    known_codes = {
+        code
+        for (code,) in db.session.query(Course.code).filter(Course.code.in_(course_codes))
+    }
+    if known_codes != course_codes:
+        flash("یک یا چند کد درس در فهرست دروس پیدا نشد.", "danger")
+        return redirect(url_for("student.profile"))
+
+    student_code = session["student_code"]
+    if source == "transcript":
+        gpa = _parse_gpa(request.form.get("previous_gpa", ""))
+        if gpa is None or not 0 <= gpa <= 20:
+            flash("معدل ترم قبل باید عددی بین ۰ تا ۲۰ باشد.", "danger")
+            return redirect(url_for("student.profile"))
+        student = db.session.get(Student, student_code)
+        student.previous_gpa = gpa
+        PassedCourse.query.filter_by(student_code=student_code).delete(
+            synchronize_session=False
+        )
+        db.session.add_all(
+            PassedCourse(student_code=student_code, course_code=code)
+            for code in sorted(course_codes)
+        )
+        flash("کد درس‌های گذرانده و معدل ذخیره شد.", "success")
+    else:
+        PreRegisteredCourse.query.filter_by(student_code=student_code).delete(
+            synchronize_session=False
+        )
+        db.session.add_all(
+            PreRegisteredCourse(student_code=student_code, course_code=code)
+            for code in sorted(course_codes)
+        )
+        flash("کد درس‌های پیش‌ثبت‌نامی ذخیره شد.", "success")
+
+    db.session.commit()
+    return redirect(url_for("student.profile"))
 
 
 @student_bp.route("/courses", methods=("GET", "POST"))
@@ -96,6 +206,10 @@ def courses():
         .join(PreRegistered, PreRegistered.offering_id == Offering.id)
         .filter(PreRegistered.student_code == student_code)
     }
+    preregistered_codes.update(
+        row.course_code
+        for row in PreRegisteredCourse.query.filter_by(student_code=student_code)
+    )
     availability = available_courses(
         all_courses, dependencies, passed_codes, preregistered_codes
     )
