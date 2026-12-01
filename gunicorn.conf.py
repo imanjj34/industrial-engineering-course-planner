@@ -1,0 +1,10 @@
+bind = "unix:/run/selection-app/gunicorn.sock"
+workers = 2
+worker_class = "sync"
+timeout = 120
+graceful_timeout = 30
+keepalive = 5
+umask = 0o007
+accesslog = "-"
+errorlog = "-"
+capture_output = True

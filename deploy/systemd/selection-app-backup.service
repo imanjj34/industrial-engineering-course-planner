@@ -1,0 +1,16 @@
+[Unit]
+Description=Create a verified SQLite backup for the course selection application
+
+[Service]
+Type=oneshot
+User=selection-app
+Group=www-data
+WorkingDirectory=/opt/selection-app
+Environment=DATABASE_FILE=/var/lib/selection-app/app.db
+Environment=BACKUP_DIR=/var/backups/selection-app
+UMask=0077
+ExecStart=/usr/bin/bash /opt/selection-app/scripts/backup_sqlite.sh
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=full
