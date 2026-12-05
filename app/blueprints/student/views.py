@@ -8,6 +8,8 @@ from flask import flash, redirect, render_template, request, session, url_for
 from ...extensions import db, limiter
 from ...models import (
     Course,
+    CourseCondition,
+    CourseEquivalent,
     Dependency,
     DraftPlan,
     Offering,
@@ -22,7 +24,13 @@ from ...services.golestan_parser import (
     parse_preregistration_pdf,
     parse_transcript_pdf,
 )
-from ...services.rules import available_courses, max_units, resolve_selection, total_units
+from ...services.rules import (
+    available_courses,
+    expand_passed,
+    max_units,
+    resolve_selection,
+    total_units,
+)
 from ...services.scheduler import display_day, find_conflicts
 from . import student_bp
 
@@ -127,6 +135,13 @@ def preview_profile_import():
         "units": parsed.units,
         "reported_units": parsed.reported_units,
         "warnings": parsed.warnings,
+        "completed_terms": parsed.completed_terms,
+        "unknown_codes": _unknown_codes(parsed.course_codes),
+        "course_names": dict(
+            db.session.query(Course.code, Course.name).filter(
+                Course.code.in_(parsed.course_codes)
+            )
+        ),
     }
     return _render_profile(import_preview)
 
@@ -149,13 +164,18 @@ def confirm_profile_import():
     ):
         flash("کدهای درس باید هفت‌رقمی باشند.", "danger")
         return redirect(url_for("student.profile"))
-    known_codes = {
-        code
-        for (code,) in db.session.query(Course.code).filter(Course.code.in_(course_codes))
-    }
-    if known_codes != course_codes:
-        flash("یک یا چند کد درس در فهرست دروس پیدا نشد.", "danger")
-        return redirect(url_for("student.profile"))
+    if source != "transcript":
+        known_codes = {
+            code
+            for (code,) in db.session.query(Course.code).filter(
+                Course.code.in_(course_codes)
+            )
+        }
+        if known_codes != course_codes:
+            flash("یک یا چند کد درس در فهرست دروس پیدا نشد.", "danger")
+            return redirect(url_for("student.profile"))
+    # Transcript codes may be old codes of renamed courses; they are kept and
+    # counted through the equivalents sheet, so unknown codes are not an error.
 
     student_code = session["student_code"]
     if source == "transcript":
@@ -165,6 +185,9 @@ def confirm_profile_import():
             return redirect(url_for("student.profile"))
         student = db.session.get(Student, student_code)
         student.previous_gpa = gpa
+        completed_terms = _parse_small_int(request.form.get("completed_terms"))
+        student.current_term = completed_terms + 1 if completed_terms else None
+        student.passed_units = _parse_small_int(request.form.get("passed_units"))
         PassedCourse.query.filter_by(student_code=student_code).delete(
             synchronize_session=False
         )
@@ -196,10 +219,8 @@ def courses():
         Course.term_number.is_(None), Course.term_number, Course.name
     ).all()
     dependencies = Dependency.query.all()
-    passed_codes = {
-        row.course_code
-        for row in PassedCourse.query.filter_by(student_code=student_code)
-    }
+    context = _student_rule_context(student)
+    passed_codes = context["passed"]
     preregistered_codes = {
         course_code
         for (course_code,) in db.session.query(Offering.course_code)
@@ -211,7 +232,13 @@ def courses():
         for row in PreRegisteredCourse.query.filter_by(student_code=student_code)
     )
     availability = available_courses(
-        all_courses, dependencies, passed_codes, preregistered_codes
+        all_courses,
+        dependencies,
+        passed_codes,
+        preregistered_codes,
+        conditions=context["conditions"],
+        passed_units=context["passed_units"],
+        current_term=context["current_term"],
     )
     unit_limit = max_units(student.previous_gpa)
     selected_courses = []
@@ -250,11 +277,17 @@ def planner():
     student = db.session.get(Student, student_code)
     all_courses = Course.query.order_by(Course.name).all()
     dependencies = Dependency.query.all()
-    passed_codes = {
-        row.course_code
-        for row in PassedCourse.query.filter_by(student_code=student_code)
-    }
-    availability = available_courses(all_courses, dependencies, passed_codes, set())
+    context = _student_rule_context(student)
+    passed_codes = context["passed"]
+    availability = available_courses(
+        all_courses,
+        dependencies,
+        passed_codes,
+        set(),
+        conditions=context["conditions"],
+        passed_units=context["passed_units"],
+        current_term=context["current_term"],
+    )
     eligible_by_code = {course.code: course for course in availability.courses}
     offerings = Offering.query.filter(
         Offering.course_code.in_(eligible_by_code or {"__none__"})
@@ -422,9 +455,59 @@ def logout():
     return redirect(url_for("student.login"))
 
 
+def _student_rule_context(student):
+    """Passed codes (with equivalents applied) and data for entry conditions."""
+    raw_passed = {
+        row.course_code
+        for row in PassedCourse.query.filter_by(student_code=student.student_code)
+    }
+    equivalents = [
+        (item.course_code, item.equivalent_codes)
+        for item in CourseEquivalent.query.all()
+    ]
+    passed = expand_passed(raw_passed, equivalents)
+    passed_units = student.passed_units
+    if passed_units is None and raw_passed:
+        units_by_code = {
+            code: units
+            for code, units in db.session.query(Course.code, Course.total_units)
+        }
+        passed_units = sum(units_by_code.get(code, 0) for code in passed)
+    return {
+        "passed": passed,
+        "conditions": CourseCondition.query.all(),
+        "passed_units": passed_units,
+        "current_term": student.current_term,
+    }
+
+
 def _normalize_student_code(value):
     normalized = (value or "").strip().translate(_DIGIT_TRANSLATION)
     return normalized if _STUDENT_CODE_PATTERN.fullmatch(normalized) else None
+
+
+def _parse_small_int(value):
+    try:
+        number = int(normalize_text(value or "").strip())
+    except ValueError:
+        return None
+    return number if 0 < number <= 400 else None
+
+
+def _unknown_codes(course_codes):
+    known = {
+        code
+        for (code,) in db.session.query(Course.code).filter(Course.code.in_(course_codes))
+    }
+    equivalent_parts = {
+        part
+        for (codes,) in db.session.query(CourseEquivalent.equivalent_codes)
+        for part in codes.split("+")
+    }
+    # codes neither in the catalog nor mentioned as an equivalent are ignored
+    return tuple(
+        code for code in course_codes if code not in known and code not in equivalent_parts
+    )
 
 
 def _parse_gpa(value):

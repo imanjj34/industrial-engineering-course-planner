@@ -12,6 +12,7 @@ class Course(db.Model):
     practical_units = db.Column(db.Integer, nullable=False, default=0)
     course_type = db.Column(db.String(20), nullable=False)
     term_number = db.Column(db.Integer, nullable=True)
+    note = db.Column(db.Text, nullable=True)
 
 
 class Dependency(db.Model):
@@ -38,7 +39,8 @@ class Offering(db.Model):
     id = db.Column(db.Integer, primary_key=True)
     course_code = db.Column(db.String(7), db.ForeignKey("courses.code"), nullable=False)
     group_number = db.Column(db.String(20), nullable=False)
-    instructor = db.Column(db.String(120), nullable=False)
+    instructor = db.Column(db.String(200), nullable=False)
+    gender = db.Column(db.String(10), nullable=True)
 
     sessions = db.relationship(
         "Session", backref="offering", cascade="all, delete-orphan"
@@ -58,6 +60,8 @@ class Session(db.Model):
     start_time = db.Column(db.Time, nullable=False)
     end_time = db.Column(db.Time, nullable=False)
     week_parity = db.Column(db.String(4), nullable=True)
+    kind = db.Column(db.String(10), nullable=True)
+    location = db.Column(db.String(300), nullable=True)
 
 
 class Exam(db.Model):
@@ -68,6 +72,7 @@ class Exam(db.Model):
     date = db.Column(db.Date, nullable=False)
     start_time = db.Column(db.Time, nullable=False)
     end_time = db.Column(db.Time, nullable=False)
+    exam_type = db.Column(db.String(20), nullable=False, default="پایان‌ترم")
 
 
 class Student(db.Model):
@@ -75,6 +80,8 @@ class Student(db.Model):
 
     student_code = db.Column(db.String(30), primary_key=True)
     previous_gpa = db.Column(db.Float, nullable=True)
+    current_term = db.Column(db.Integer, nullable=True)
+    passed_units = db.Column(db.Integer, nullable=True)
 
 
 class PassedCourse(db.Model):
@@ -83,9 +90,9 @@ class PassedCourse(db.Model):
     student_code = db.Column(
         db.String(30), db.ForeignKey("students.student_code"), primary_key=True
     )
-    course_code = db.Column(
-        db.String(7), db.ForeignKey("courses.code"), primary_key=True
-    )
+    # No foreign key: transcripts keep old course codes that only count
+    # through the equivalents sheet.
+    course_code = db.Column(db.String(7), primary_key=True)
 
 
 class PreRegistered(db.Model):
@@ -122,3 +129,32 @@ class DraftPlan(db.Model):
     updated_at = db.Column(
         db.DateTime, nullable=False, default=datetime.utcnow, onupdate=datetime.utcnow
     )
+
+
+class CourseCondition(db.Model):
+    """Special entry rule such as a minimum number of passed units or term."""
+
+    __tablename__ = "course_conditions"
+
+    id = db.Column(db.Integer, primary_key=True)
+    course_code = db.Column(db.String(7), db.ForeignKey("courses.code"), nullable=False)
+    kind = db.Column(db.String(20), nullable=False)  # min_units | min_term
+    value = db.Column(db.Integer, nullable=False)
+    mandatory = db.Column(db.Boolean, nullable=False, default=True)
+    note = db.Column(db.Text, nullable=True)
+
+
+class CourseEquivalent(db.Model):
+    """Old/alternative course codes that count as passing a current course.
+
+    ``equivalent_codes`` is a single code or several joined by ``+`` (all of
+    them must be passed).
+    """
+
+    __tablename__ = "course_equivalents"
+
+    id = db.Column(db.Integer, primary_key=True)
+    course_code = db.Column(db.String(7), db.ForeignKey("courses.code"), nullable=False)
+    equivalent_codes = db.Column(db.String(80), nullable=False)
+    name = db.Column(db.String(300), nullable=True)
+    note = db.Column(db.String(300), nullable=True)

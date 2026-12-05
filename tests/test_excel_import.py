@@ -71,6 +71,7 @@ def test_import_persists_all_rows_and_optional_sessions_in_one_call(app):
 
     with app.app_context():
         result = import_courses_workbook(source)
+        result = {key: result[key] for key in ("courses", "dependencies", "offerings", "sessions")}
         assert result == {
             "courses": 2,
             "dependencies": 1,
@@ -88,6 +89,7 @@ def test_generated_sample_workbook_can_be_imported(app, tmp_path):
     with app.app_context():
         result = import_courses_workbook(source)
 
+        result = {key: result[key] for key in ("courses", "dependencies", "offerings", "sessions")}
         assert result == {
             "courses": 15,
             "dependencies": 10,
@@ -142,15 +144,6 @@ def test_optional_course_term_is_imported_and_validated(app):
             [],
             "ردیف تکراری برای کد درس",
         ),
-        (
-            [("1234567", "ریاضی", 3, 0, "پایه")],
-            [],
-            [
-                ("1234567", "01", "دکتر الف", None, None, None, None),
-                ("1234567", "01", "دکتر الف", None, None, None, None),
-            ],
-            "ارائه تکراری",
-        ),
     ],
 )
 def test_invalid_workbook_reports_persian_sheet_and_row_without_writing(
@@ -179,3 +172,76 @@ def test_invalid_dependency_code_is_reported_with_its_source_row(app):
         import_courses_workbook(source)
 
     assert "شیت «وابستگی‌ها»، ردیف 2" in str(caught.value)
+
+
+def _workbook_with_extra_sheets(tmp_path):
+    from openpyxl import Workbook
+
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "دروس"
+    ws.append(["کد درس", "نام درس", "واحد کل", "واحد عملی", "نوع", "ترم", "توضیح"])
+    ws.append(["1234567", "ریاضی", 3, 0, "پایه", 1, None])
+    ws.append(["2345678", "کارورزی", 0, 0, "مازاد کارورزی", None, None])
+    ws = wb.create_sheet("وابستگی‌ها")
+    ws.append(["کد درس", "کد مرتبط", "نوع وابستگی"])
+    ws = wb.create_sheet("ارائه‌ها")
+    ws.append(["کد درس", "گروه", "استاد", "روز", "ساعت شروع", "ساعت پایان", "هفته", "نوع جلسه", "مکان", "جنسیت"])
+    ws.append(["1234567", "01", "دکتر الف", "شنبه", "08:00", "10:00", None, "نظری", "کلاس 1", "مختلط"])
+    ws.append(["1234567", "01", "دکتر الف", "سه\u200cشنبه", "08:00", "10:00", None, "نظری", "کلاس 1", "مختلط"])
+    ws = wb.create_sheet("امتحان‌ها")
+    ws.append(["کد درس", "گروه", "نوع امتحان", "تاریخ", "ساعت شروع", "ساعت پایان"])
+    ws.append(["1234567", "01", "پایان\u200cترم", "1405/10/24", "08:00", "10:00"])
+    ws.append(["1234567", "99", "پایان\u200cترم", "1405/10/24", "08:00", "10:00"])
+    ws = wb.create_sheet("شرایط‌خاص")
+    ws.append(["کد درس", "نوع شرط", "مقدار", "الزام", "توضیح"])
+    ws.append(["1234567", "min_units", 60, "الزامی", "گذراندن ۶۰ واحد"])
+    ws = wb.create_sheet("معادل‌ها")
+    ws.append(["کد درس", "کد درس معادل", "نام درس معادل", "توضیح"])
+    ws.append(["1234567", "1111111+2222222", "ترکیبی", None])
+    path = tmp_path / "extra.xlsx"
+    wb.save(path)
+    return path
+
+
+def test_group_with_several_rows_is_one_offering_with_several_sessions(app, tmp_path):
+    from app.models import Exam, Offering, Session
+
+    with app.app_context():
+        result = import_courses_workbook(_workbook_with_extra_sheets(tmp_path))
+        assert result["offerings"] == 1 and result["sessions"] == 2
+        offering = Offering.query.one()
+        assert offering.gender == "مختلط"
+        assert sorted(item.day for item in offering.sessions) == ["سه\u200cشنبه", "شنبه"]
+        assert Session.query.first().location == "کلاس 1"
+
+
+def test_exams_are_converted_from_jalali_and_orphan_groups_only_warn(app, tmp_path):
+    from datetime import date
+
+    from app.models import Exam
+
+    with app.app_context():
+        result = import_courses_workbook(_workbook_with_extra_sheets(tmp_path))
+        assert Exam.query.one().date == date(2027, 1, 14)  # 1405/10/24
+        assert result["exams"] == 1 and len(result["warnings"]) == 1
+
+
+def test_conditions_equivalents_and_zero_unit_courses_are_imported(app, tmp_path):
+    from app.models import CourseCondition, CourseEquivalent
+
+    with app.app_context():
+        result = import_courses_workbook(_workbook_with_extra_sheets(tmp_path))
+        assert result["courses"] == 2
+        condition = CourseCondition.query.one()
+        assert (condition.kind, condition.value, condition.mandatory) == ("min_units", 60, True)
+        assert CourseEquivalent.query.one().equivalent_codes == "1111111+2222222"
+
+
+def test_second_upload_replaces_the_previous_catalog(app, tmp_path):
+    from app.models import Course
+
+    with app.app_context():
+        import_courses_workbook(_workbook_with_extra_sheets(tmp_path))
+        import_courses_workbook(_workbook_with_extra_sheets(tmp_path))
+        assert Course.query.count() == 2

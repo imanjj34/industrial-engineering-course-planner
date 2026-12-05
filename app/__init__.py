@@ -29,7 +29,7 @@ def create_app(config_object=None):
     db.init_app(app)
     csrf.init_app(app)
     limiter.init_app(app)
-    _add_course_term_column_for_existing_databases(app)
+    _add_missing_columns_for_existing_databases(app)
 
     if app.config["ADMIN_PASSWORD"] and not app.config["ADMIN_PASSWORD_HASH"]:
         app.config["ADMIN_PASSWORD_HASH"] = generate_password_hash(
@@ -44,12 +44,8 @@ def create_app(config_object=None):
     from .blueprints.student import views as student_views  # noqa: F401
 
     with app.app_context():
-        existing_tables = set(inspect(db.engine).get_table_names())
-        if {"courses", "students"} <= existing_tables:
-            db.metadata.create_all(
-                db.engine,
-                tables=[models.PreRegisteredCourse.__table__],
-            )
+        if app.config.get("AUTO_CREATE_TABLES", True):
+            db.create_all()
 
     app.register_blueprint(student_bp)
     app.register_blueprint(admin_bp, url_prefix="/admin")
@@ -57,12 +53,27 @@ def create_app(config_object=None):
     return app
 
 
-def _add_course_term_column_for_existing_databases(app):
+_ADDITIVE_COLUMNS = {
+    "courses": {"term_number": "INTEGER", "note": "TEXT"},
+    "offerings": {"gender": "VARCHAR(10)"},
+    "sessions": {"kind": "VARCHAR(10)", "location": "VARCHAR(300)"},
+    "exams": {"exam_type": "VARCHAR(20) DEFAULT 'پایان‌ترم'"},
+    "students": {"current_term": "INTEGER", "passed_units": "INTEGER"},
+}
+
+
+def _add_missing_columns_for_existing_databases(app):
+    """Add newer nullable columns to databases created by older versions."""
     with app.app_context():
         inspector = inspect(db.engine)
-        if "courses" not in inspector.get_table_names():
-            return
-        columns = {column["name"] for column in inspector.get_columns("courses")}
-        if "term_number" not in columns:
-            with db.engine.begin() as connection:
-                connection.execute(text("ALTER TABLE courses ADD COLUMN term_number INTEGER"))
+        tables = set(inspector.get_table_names())
+        for table, columns in _ADDITIVE_COLUMNS.items():
+            if table not in tables:
+                continue
+            existing = {column["name"] for column in inspector.get_columns(table)}
+            for name, ddl in columns.items():
+                if name not in existing:
+                    with db.engine.begin() as connection:
+                        connection.execute(
+                            text(f"ALTER TABLE {table} ADD COLUMN {name} {ddl}")
+                        )

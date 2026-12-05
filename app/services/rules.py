@@ -6,6 +6,7 @@ class AvailableCourses(NamedTuple):
     courses: list
     reasons: dict[str, str]
     preregistered: set[str]
+    notes: dict[str, list[str]] = {}
 
 
 def max_units(gpa):
@@ -20,7 +21,29 @@ def max_units(gpa):
     return 14
 
 
-def available_courses(courses, deps, passed, prereg):
+def expand_passed(passed, equivalents):
+    """Add current courses whose old/alternative codes were passed.
+
+    ``equivalents`` holds (course_code, "codeA+codeB") pairs; a ``+`` joined
+    value means all parts must be passed.
+    """
+    passed_codes = set(passed)
+    for course_code, equivalent_codes in equivalents:
+        parts = [part for part in str(equivalent_codes).split("+") if part]
+        if parts and all(part in passed_codes for part in parts):
+            passed_codes.add(course_code)
+    return passed_codes
+
+
+def available_courses(
+    courses,
+    deps,
+    passed,
+    prereg,
+    conditions=(),
+    passed_units=None,
+    current_term=None,
+):
     courses = list(courses)
     dependencies = list(deps)
     dependency_rows = list(_dependency_rows(dependencies))
@@ -28,7 +51,32 @@ def available_courses(courses, deps, passed, prereg):
     preregistered = set(prereg)
     course_by_code = {_value(course, "code"): course for course in courses}
     reasons = {}
+    notes = {}
     candidates = set(course_by_code) - passed_codes
+
+    def label(code):
+        course = course_by_code.get(code)
+        return f"{_value(course, 'name')} ({code})" if course else code
+
+    for condition in conditions:
+        code = _value(condition, "course_code")
+        if code not in candidates:
+            continue
+        kind = _value(condition, "kind")
+        needed = _value(condition, "value")
+        have = passed_units if kind == "min_units" else current_term
+        if have is None or have >= needed:
+            continue  # unknown or satisfied: do not block the student
+        text = (
+            f"گذراندن حداقل {needed} واحد لازم است (شما {have} واحد دارید)."
+            if kind == "min_units"
+            else f"از نیمسال {needed} به بعد قابل اخذ است (شما در نیمسال {have} هستید)."
+        )
+        if _value(condition, "mandatory"):
+            candidates.discard(code)
+            reasons[code] = text
+        else:
+            notes.setdefault(code, []).append("توصیه می‌شود: " + text)
 
     for code in course_by_code:
         if code in passed_codes:
@@ -41,7 +89,9 @@ def available_courses(courses, deps, passed, prereg):
         ]
         if missing:
             candidates.discard(code)
-            reasons[code] = "پیش‌نیازهای گذرانده‌نشده: " + "، ".join(missing)
+            reasons[code] = "پیش‌نیازهای گذرانده‌نشده: " + "، ".join(
+                label(item) for item in missing
+            )
 
     changed = True
     while changed:
@@ -67,7 +117,12 @@ def available_courses(courses, deps, passed, prereg):
 
     eligible = [course for course in courses if _value(course, "code") in candidates]
     eligible.sort(key=lambda course: _value(course, "code") not in preregistered)
-    return AvailableCourses(eligible, reasons, preregistered)
+    return AvailableCourses(
+        eligible,
+        reasons,
+        preregistered,
+        {code: items for code, items in notes.items() if code in candidates},
+    )
 
 
 def resolve_selection(selected, deps, passed):

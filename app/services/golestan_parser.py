@@ -5,6 +5,7 @@ from io import BytesIO
 from itertools import combinations
 from math import isfinite
 
+import pdfplumber
 from pypdf import PdfReader
 from pypdf.errors import PdfReadError
 
@@ -24,6 +25,7 @@ _DIGIT_TRANSLATION.update(
         ord("ي"): "ی",
         ord("ى"): "ی",
         ord("ك"): "ک",
+        ord("ھ"): "ه",
         ord("\u200c"): " ",
         ord("\u200e"): None,
         ord("\u200f"): None,
@@ -49,6 +51,7 @@ class ParsedGolestanPdf:
     units: int
     reported_units: int
     warnings: tuple[str, ...]
+    completed_terms: int | None = None
 
 
 @dataclass(frozen=True)
@@ -79,72 +82,9 @@ def normalize_text(value):
     )
 
 
-def parse_transcript_pdf(pdf_bytes):
-    pages = _read_pdf_pages(pdf_bytes)
-    return parse_transcript_pages(pages)
-
-
 def parse_preregistration_pdf(pdf_bytes):
     pages = _read_pdf_pages(pdf_bytes)
     return parse_preregistration_pages(pages)
-
-
-def parse_transcript_pages(pages):
-    text = "\n".join(page.text for page in pages)
-    if "کارنامه کلی" in text or (
-        "کد ملی" in text and any(_page_has_image(page) for page in pages)
-    ):
-        raise GolestanParseError(
-            "این فایل کارنامه کلی است؛ لطفاً فایل «کارنامه دانشجو» را بارگذاری کنید."
-        )
-    if "کارنامه دانشجو" not in text:
-        raise GolestanParseError("فایل انتخاب‌شده کارنامه دانشجو نیست.")
-
-    student_code = _student_code(pages)
-    rows = []
-    completed_pages = []
-    for page in pages:
-        codes = _course_rows(page)
-        page_rows = []
-        for code, _x, y, units in codes:
-            statuses = _row_statuses(page, y)
-            if len(statuses) != 1:
-                raise GolestanParseError("خواندن ردیف‌های کارنامه ممکن نشد.")
-            page_rows.append(_CourseRow(code, statuses[0], units))
-        rows.extend(page_rows)
-        if any(row.status == "قبول" for row in page_rows):
-            completed_pages.append(page)
-
-    if not completed_pages:
-        raise GolestanParseError("در کارنامه ترم پایان‌یافته‌ای پیدا نشد.")
-
-    gpa = _term_gpa(completed_pages[-1].text)
-    if gpa is None or not isfinite(gpa) or not 0 <= gpa <= 20:
-        raise GolestanParseError("معدل آخرین ترم پایان‌یافته خوانده نشد.")
-
-    reported_candidates = _summary_unit_candidates(
-        pages[-1].text, "واحد گذرانده کل تا این ترم"
-    )
-    if not reported_candidates:
-        raise GolestanParseError("جمع واحدهای گذرانده در کارنامه پیدا نشد.")
-
-    passed_codes = []
-    for row in rows:
-        if row.status == "قبول" and row.code not in passed_codes:
-            passed_codes.append(row.code)
-    units, reported_units = _select_unit_total(
-        rows, passed_codes, reported_candidates
-    )
-    warnings = _unit_warnings(units, reported_units)
-    return ParsedGolestanPdf(
-        source="transcript",
-        student_code=student_code,
-        course_codes=tuple(passed_codes),
-        gpa=gpa,
-        units=units,
-        reported_units=reported_units,
-        warnings=warnings,
-    )
 
 
 def parse_preregistration_pages(pages):
@@ -386,3 +326,201 @@ def _unit_warnings(units, reported_units):
     if units == reported_units:
         return ()
     return ("جمع واحدهای استخراج‌شده با جمع اعلام‌شده در فایل مطابقت ندارد.",)
+
+
+# --------------------------------------------------------------------------
+# Student transcript ("کارنامه دانشجو") — read word by word with pdfplumber.
+#
+# Golestan transcripts store Persian text in visual (reversed) order and
+# pypdf even reverses digit runs, so codes and GPAs come out backwards.
+# pdfplumber keeps every number as a separate, correctly ordered word, and
+# word coordinates let us rebuild rows and RTL columns reliably.
+# --------------------------------------------------------------------------
+
+_PASSED_WORDS = {"قبول", "لوبق"}  # logical and visual order
+_GPA_WORD = re.compile(r"^(\d{1,2}(?:/\d{1,2})?):?$")
+_INT_WORD = re.compile(r"^(\d{1,3}):?$")
+_ROW_TOLERANCE = 3.0
+
+
+@dataclass(frozen=True)
+class _Word:
+    x: float
+    top: float
+    text: str
+
+
+@dataclass(frozen=True)
+class _TermPage:
+    width: float
+    rows: tuple  # tuple[tuple[_Word, ...], ...] top-to-bottom
+
+
+def parse_transcript_pdf(pdf_bytes):
+    pages = _read_pdf_pages(pdf_bytes)
+    text = "\n".join(page.text for page in pages)
+    if "کارنامه کلی" in text or (
+        "کد ملی" in text and any(_page_has_image(page) for page in pages)
+    ):
+        raise GolestanParseError(
+            "این فایل کارنامه کلی است؛ لطفاً فایل «کارنامه دانشجو» را بارگذاری کنید."
+        )
+    if "کارنامه دانشجو" not in text:
+        raise GolestanParseError("فایل انتخاب‌شده کارنامه دانشجو نیست.")
+    return parse_transcript_term_pages(_read_term_pages(pdf_bytes))
+
+
+def _read_term_pages(pdf_bytes):
+    try:
+        with pdfplumber.open(BytesIO(pdf_bytes)) as pdf:
+            pages = []
+            for page in pdf.pages:
+                words = [
+                    _Word(float(w["x0"]), float(w["top"]), normalize_text(w["text"]))
+                    for w in page.extract_words()
+                    if w["text"].strip()
+                ]
+                pages.append(_TermPage(float(page.width), _group_rows(words)))
+    except Exception as error:  # pdfplumber/pdfminer raise many error types
+        raise GolestanParseError("خواندن فایل PDF ممکن نشد.") from error
+    return pages
+
+
+def _group_rows(words):
+    rows = []
+    for word in sorted(words, key=lambda item: item.top):
+        if rows and abs(rows[-1][0].top - word.top) <= _ROW_TOLERANCE:
+            rows[-1].append(word)
+        else:
+            rows.append([word])
+    return tuple(tuple(sorted(row, key=lambda item: item.x)) for row in rows)
+
+
+def parse_transcript_term_pages(term_pages):
+    """Build the result from word rows of every page (one page per term)."""
+    student_codes = {
+        word.text
+        for page in term_pages
+        for row in page.rows
+        for word in row
+        if re.fullmatch(r"\d{8}", word.text)
+    }
+    if len(student_codes) != 1:
+        raise GolestanParseError("کد دانشجویی از کارنامه خوانده نشد.")
+
+    passed_codes = []
+    warnings = []
+    completed_pages = []
+    last_cumulative_units = None
+    summed_units = 0
+    units_known = True
+
+    for page_number, page in enumerate(term_pages, start=1):
+        term_passed_units = 0
+        page_has_pass = False
+        for row in page.rows:
+            code = next(
+                (w.text for w in row if re.fullmatch(r"\d{7}", w.text)), None
+            )
+            if code is None:
+                continue
+            if not any(w.text in _PASSED_WORDS for w in row):
+                continue  # failed, dropped, or result not announced yet
+            page_has_pass = True
+            if code not in passed_codes:
+                passed_codes.append(code)
+            units = _row_units(row)
+            if units is None:
+                units_known = False
+            else:
+                term_passed_units += units
+        if page_has_pass:
+            completed_pages.append(page)
+            summed_units += term_passed_units
+            term_units, cumulative_units = _summary_ints(page, "هدنارذگ")
+            if term_units is not None and term_units != term_passed_units:
+                warnings.append(
+                    f"جمع واحد ترم {len(completed_pages)} با عدد گزارش‌شده ({term_units}) نمی‌خواند."
+                )
+            if cumulative_units is not None:
+                last_cumulative_units = cumulative_units
+
+    if not completed_pages:
+        raise GolestanParseError("در کارنامه ترم پایان‌یافته‌ای پیدا نشد.")
+
+    gpa = _term_gpa_from_rows(completed_pages[-1])
+    if gpa is None or not isfinite(gpa) or not 0 <= gpa <= 20:
+        raise GolestanParseError("معدل آخرین ترم پایان‌یافته خوانده نشد.")
+    if last_cumulative_units is None:
+        raise GolestanParseError("جمع واحدهای گذرانده در کارنامه پیدا نشد.")
+    if units_known and summed_units != last_cumulative_units:
+        warnings.append(
+            f"جمع واحد دروس خوانده‌شده ({summed_units}) با واحد گذرانده کل ({last_cumulative_units}) نمی‌خواند؛ پیش‌نمایش را با دقت بررسی کنید."
+        )
+    elif not units_known:
+        warnings.append("واحد برخی دروس خوانده نشد؛ جمع واحدها بررسی نشد.")
+
+    return ParsedGolestanPdf(
+        source="transcript",
+        student_code=student_codes.pop(),
+        course_codes=tuple(passed_codes),
+        gpa=gpa,
+        units=summed_units,
+        reported_units=last_cumulative_units,
+        warnings=tuple(warnings),
+        completed_terms=len(completed_pages),
+    )
+
+
+def _row_units(row):
+    """Total units of a course row.
+
+    Columns run right-to-left: ... name, total units, practical units, grade.
+    So the two left-most single digits are practical then total (digits that
+    belong to the course name or the row index lie further right).
+    """
+    digits = [w for w in row if re.fullmatch(r"\d", w.text)]
+    if len(digits) < 2:
+        return None
+    return int(digits[1].text)
+
+
+def _summary_ints(page, label):
+    """(term value, cumulative value) of a summary row containing ``label``."""
+    for row in page.rows:
+        if not any(w.text == label for w in row):
+            continue
+        values = [
+            (w.x, int(match.group(1)))
+            for w in row
+            if (match := _INT_WORD.match(w.text))
+        ]
+        if len(values) == 2:  # cumulative sits left of the term value
+            return values[1][1], values[0][1]
+        if len(values) == 1:
+            x, value = values[0]
+            return (value, None) if x > page.width / 2 else (None, value)
+    return None, None
+
+
+def _term_gpa_from_rows(page):
+    for row in page.rows:
+        if not any(w.text == "لدعم" for w in row):
+            continue
+        values = [
+            (w.x, match.group(1))
+            for w in row
+            if "/" in w.text and (match := _GPA_WORD.match(w.text))
+        ]
+        values += [
+            (w.x, match.group(1))
+            for w in row
+            if "/" not in w.text and (match := re.fullmatch(r"(\d{1,2}):", w.text))
+        ]
+        if not values:
+            continue
+        values.sort()
+        x, raw = values[-1]  # right-most = this term's GPA (RTL layout)
+        if x > page.width / 2:
+            return float(raw.replace("/", "."))
+    return None

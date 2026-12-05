@@ -29,6 +29,9 @@
                 <span>
                   <span class="d-block fw-semibold">{{ course.name }}</span>
                   <span class="small text-secondary">{{ course.code }} · {{ course.total_units }} واحد</span>
+                  {% for note in availability.notes.get(course.code, []) %}
+                  <span class="d-block small text-warning-emphasis">{{ note }}</span>
+                  {% endfor %}
                   {% if course.code in availability.preregistered %}
                   <span class="badge text-bg-primary mt-1">پیش‌ثبت‌نام‌شده</span>
                   {% endif %}

@@ -1,17 +1,32 @@
 from collections import defaultdict
-from datetime import datetime, time
+from datetime import date, datetime, time
 from numbers import Integral
 from zipfile import BadZipFile
 
 from openpyxl import load_workbook
 
 from ..extensions import db
-from ..models import Course, Dependency, Offering, Session
+import jdatetime
+
+from ..models import (
+    Course,
+    CourseCondition,
+    CourseEquivalent,
+    Dependency,
+    Exam,
+    Offering,
+    PreRegistered,
+    Session,
+)
 
 
 SHEET_COURSES = "دروس"
 SHEET_DEPENDENCIES = "وابستگی‌ها"
 SHEET_OFFERINGS = "ارائه‌ها"
+SHEET_EXAMS = "امتحان‌ها"
+SHEET_CONDITIONS = "شرایط‌خاص"
+SHEET_EQUIVALENTS = "معادل‌ها"
+_ZWNJ = "\u200c"
 
 _COLUMN_ALIASES = {
     "course_code": ("کد درس", "کد", "course_code", "code"),
@@ -28,12 +43,25 @@ _COLUMN_ALIASES = {
     "start_time": ("ساعت شروع", "شروع", "start_time"),
     "end_time": ("ساعت پایان", "پایان", "end_time"),
     "week_parity": ("هفته", "زوج/فرد", "week_parity"),
+    "note": ("توضیح", "توضیحات", "note"),
+    "session_kind": ("نوع جلسه", "session_kind"),
+    "location": ("مکان", "location"),
+    "gender": ("جنسیت", "gender"),
+    "exam_type": ("نوع امتحان", "exam_type"),
+    "exam_date": ("تاریخ", "exam_date", "date"),
+    "condition_kind": ("نوع شرط", "condition_kind"),
+    "condition_value": ("مقدار", "value"),
+    "condition_mandatory": ("الزام", "mandatory"),
+    "equivalent_codes": ("کد درس معادل", "equivalent_codes", "equivalent"),
+    "equivalent_name": ("نام درس معادل", "equivalent_name"),
 }
 _COURSE_TYPES = {
     "عمومی": "عمومی",
     "پایه": "پایه",
     "اصلی": "اصلی",
     "اختیاری": "اختیاری",
+    "اختیاری-مهارتی": "اختیاری-مهارتی",
+    "مازاد کارورزی": "مازاد کارورزی",
     "general": "عمومی",
     "basic": "پایه",
     "core": "اصلی",
@@ -61,6 +89,12 @@ _DAYS = {
 }
 
 
+_PERSIAN_DAYS = (
+    "شنبه", "یکشنبه", "دوشنبه", "سه\u200cشنبه", "چهارشنبه", "پنج\u200cشنبه", "جمعه",
+)
+_DIGITS = str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩", "01234567890123456789")
+
+
 class ExcelImportError(ValueError):
     def __init__(self, errors):
         self.errors = tuple(errors)
@@ -68,13 +102,14 @@ class ExcelImportError(ValueError):
 
 
 def import_courses_workbook(source):
-    """Validate all workbook rows, then persist them together in one transaction."""
+    """Validate all workbook rows, then replace the course catalog atomically."""
     try:
         workbook = load_workbook(source, read_only=True, data_only=True)
     except (BadZipFile, OSError, ValueError) as exc:
         raise ExcelImportError(["خواندن فایل Excel ناموفق بود."]) from exc
 
     errors = []
+    warnings = []
     for sheet_name in (SHEET_COURSES, SHEET_DEPENDENCIES, SHEET_OFFERINGS):
         if sheet_name not in workbook.sheetnames:
             errors.append(f"شیت «{sheet_name}»، ردیف 1: شیت الزامی وجود ندارد.")
@@ -89,31 +124,45 @@ def import_courses_workbook(source):
     offerings, sessions, offering_rows = _read_offerings(
         workbook[SHEET_OFFERINGS], errors
     )
+    exams = _read_exams(workbook, offerings, errors, warnings)
+    conditions = _read_conditions(workbook, errors)
+    equivalents = _read_equivalents(workbook, errors)
     workbook.close()
 
     _validate_references(courses, dependencies, dependency_rows, errors)
     _validate_prerequisite_cycles(dependencies, dependency_rows, errors)
     _validate_offering_references(courses, offerings, offering_rows, errors)
+    course_codes = {course.code for course in courses}
+    for condition, row_number in conditions:
+        if condition.course_code not in course_codes:
+            _error(errors, SHEET_CONDITIONS, row_number,
+                   f"کد درس {condition.course_code} در شیت دروس وجود ندارد.")
+    for equivalent, row_number in equivalents:
+        if equivalent.course_code not in course_codes:
+            _error(errors, SHEET_EQUIVALENTS, row_number,
+                   f"کد درس {equivalent.course_code} در شیت دروس وجود ندارد.")
 
     if errors:
         raise ExcelImportError(errors)
 
     try:
+        # The workbook is the full catalog of the term: replace the old one.
+        for model in (Exam, Session, PreRegistered, Offering, Dependency,
+                      CourseCondition, CourseEquivalent, Course):
+            db.session.query(model).delete(synchronize_session=False)
         db.session.add_all(courses)
         db.session.add_all(dependencies)
         db.session.add_all(offerings)
         db.session.flush()
-        for offering, session_data in zip(offerings, sessions):
-            if session_data is not None:
-                db.session.add(
-                    Session(
-                        offering=offering,
-                        day=session_data["day"],
-                        start_time=session_data["start_time"],
-                        end_time=session_data["end_time"],
-                        week_parity=session_data["week_parity"],
-                    )
-                )
+        for offering, session_list, exam_list in zip(
+            offerings, sessions, exams
+        ):
+            for item in session_list:
+                db.session.add(Session(offering=offering, **item))
+            for item in exam_list:
+                db.session.add(Exam(offering=offering, **item))
+        db.session.add_all(condition for condition, _row in conditions)
+        db.session.add_all(equivalent for equivalent, _row in equivalents)
         db.session.commit()
     except Exception:
         db.session.rollback()
@@ -123,7 +172,11 @@ def import_courses_workbook(source):
         "courses": len(courses),
         "dependencies": len(dependencies),
         "offerings": len(offerings),
-        "sessions": sum(item is not None for item in sessions),
+        "sessions": sum(len(item) for item in sessions),
+        "exams": sum(len(item) for item in exams),
+        "conditions": len(conditions),
+        "equivalents": len(equivalents),
+        "warnings": tuple(warnings),
     }
 
 
@@ -136,7 +189,7 @@ def _read_courses(sheet, errors):
         code = _normalize_code(values.get("course_code"))
         name = _text(values.get("course_name"))
         units = _whole_number(values.get("total_units"))
-        practical = _whole_number(values.get("practical_units", 0))
+        practical = _whole_number(values.get("practical_units") or 0)
         category = _choice(values.get("course_type"), _COURSE_TYPES)
         term_number = _whole_number(values.get("term_number")) if values.get("term_number") not in (None, "") else None
         valid = True
@@ -151,7 +204,7 @@ def _read_courses(sheet, errors):
         if not name:
             _error(errors, SHEET_COURSES, row_number, "نام درس الزامی است.")
             valid = False
-        if units is None or units <= 0:
+        if units is None or units < 0 or (units == 0 and category != "مازاد کارورزی"):
             _error(errors, SHEET_COURSES, row_number, "واحد کل باید عدد صحیح مثبت باشد.")
             valid = False
         if practical is None or practical < 0:
@@ -161,7 +214,7 @@ def _read_courses(sheet, errors):
             _error(errors, SHEET_COURSES, row_number, "واحد عملی نمی‌تواند از واحد کل بیشتر باشد.")
             valid = False
         if category is None:
-            _error(errors, SHEET_COURSES, row_number, "نوع درس باید عمومی، پایه، اصلی یا اختیاری باشد.")
+            _error(errors, SHEET_COURSES, row_number, "نوع درس نامعتبر است (عمومی، پایه، اصلی، اختیاری، اختیاری-مهارتی، مازاد کارورزی).")
             valid = False
         if values.get("term_number") not in (None, "") and (
             term_number is None or term_number < 1
@@ -176,6 +229,7 @@ def _read_courses(sheet, errors):
                 practical_units=practical,
                 course_type=category,
                 term_number=term_number,
+                note=_text(values.get("note")) or None,
             )
             courses.append(course)
             row_by_code[code] = row_number
@@ -221,11 +275,11 @@ def _read_dependencies(sheet, errors):
 
 
 def _read_offerings(sheet, errors):
+    """One offering per (course, group); every row adds one class session."""
     rows = _read_rows(sheet, ("course_code", "group", "instructor"), errors)
-    offerings = []
-    sessions = []
+    offerings = {}
+    sessions = {}
     row_by_offering = {}
-    seen_offerings = set()
     for row_number, values in rows:
         course_code = _normalize_code(values.get("course_code"))
         group_number = _text(values.get("group"))
@@ -240,26 +294,19 @@ def _read_offerings(sheet, errors):
         if not instructor:
             _error(errors, SHEET_OFFERINGS, row_number, "نام استاد الزامی است.")
             valid = False
-        key = (course_code, group_number)
-        if valid and key in seen_offerings:
-            _error(errors, SHEET_OFFERINGS, row_number, "ارائه تکراری برای کد درس و گروه.")
-            valid = False
 
-        schedule_values = (
-            values.get("day"),
-            values.get("start_time"),
-            values.get("end_time"),
-            values.get("week_parity"),
-        )
-        has_schedule = any(value not in (None, "") for value in schedule_values)
         session_data = None
-        if has_schedule:
-            day = _text(values.get("day"))
+        schedule_values = (
+            values.get("day"), values.get("start_time"),
+            values.get("end_time"), values.get("week_parity"),
+        )
+        if any(value not in (None, "") for value in schedule_values):
+            day = _canonical_day(values.get("day"))
             start_time = _parse_time(values.get("start_time"))
             end_time = _parse_time(values.get("end_time"))
             parity_value = _text(values.get("week_parity"))
             parity = _choice(parity_value, _WEEK_PARITIES) if parity_value else None
-            if not day or day.casefold() not in _DAYS:
+            if day is None:
                 _error(errors, SHEET_OFFERINGS, row_number, "روز جلسه نامعتبر است.")
                 valid = False
             if start_time is None or end_time is None or start_time >= end_time:
@@ -274,19 +321,163 @@ def _read_offerings(sheet, errors):
                     "start_time": start_time,
                     "end_time": end_time,
                     "week_parity": parity,
+                    "kind": _text(values.get("session_kind")) or None,
+                    "location": _text(values.get("location")) or None,
                 }
+        if not valid:
+            continue
 
-        if valid:
-            seen_offerings.add(key)
-            offering = Offering(
+        key = (course_code, group_number)
+        if key not in offerings:
+            gender = _text(values.get("gender")) or None
+            offerings[key] = Offering(
                 course_code=course_code,
                 group_number=group_number,
                 instructor=instructor,
+                gender=gender,
             )
-            offerings.append(offering)
-            sessions.append(session_data)
+            sessions[key] = []
             row_by_offering[key] = row_number
-    return offerings, sessions, row_by_offering
+        if session_data is not None and session_data not in sessions[key]:
+            sessions[key].append(session_data)
+    keys = list(offerings)
+    return [offerings[k] for k in keys], [sessions[k] for k in keys], row_by_offering
+
+
+def _read_exams(workbook, offerings, errors, warnings):
+    """Return, aligned with ``offerings``, the exam rows of each offering."""
+    by_key = {(o.course_code, o.group_number): index for index, o in enumerate(offerings)}
+    result = [[] for _ in offerings]
+    if SHEET_EXAMS not in workbook.sheetnames:
+        return result
+    rows = _read_rows(
+        workbook[SHEET_EXAMS],
+        ("course_code", "group", "exam_date", "start_time", "end_time"),
+        errors,
+    )
+    orphans = 0
+    for row_number, values in rows:
+        code = _normalize_code(values.get("course_code"))
+        group_number = _text(values.get("group"))
+        exam_date = _parse_exam_date(values.get("exam_date"))
+        start_time = _parse_time(values.get("start_time"))
+        end_time = _parse_time(values.get("end_time"))
+        if code is None or not group_number:
+            _error(errors, SHEET_EXAMS, row_number, "کد درس یا گروه نامعتبر است.")
+            continue
+        if exam_date is None:
+            _error(errors, SHEET_EXAMS, row_number, "تاریخ امتحان نامعتبر است (مثل 1405/10/24).")
+            continue
+        if start_time is None or end_time is None or start_time >= end_time:
+            _error(errors, SHEET_EXAMS, row_number, "ساعت شروع یا پایان امتحان نامعتبر است.")
+            continue
+        index = by_key.get((code, group_number))
+        if index is None:
+            orphans += 1
+            continue
+        item = {
+            "date": exam_date,
+            "start_time": start_time,
+            "end_time": end_time,
+            "exam_type": _text(values.get("exam_type")) or "پایان‌ترم",
+        }
+        if item not in result[index]:
+            result[index].append(item)
+    if orphans:
+        warnings.append(
+            f"{orphans} ردیف در شیت «{SHEET_EXAMS}» گروهی در شیت «{SHEET_OFFERINGS}» نداشت و نادیده گرفته شد."
+        )
+    return result
+
+
+def _read_conditions(workbook, errors):
+    if SHEET_CONDITIONS not in workbook.sheetnames:
+        return []
+    rows = _read_rows(
+        workbook[SHEET_CONDITIONS],
+        ("course_code", "condition_kind", "condition_value"),
+        errors,
+    )
+    result = []
+    for row_number, values in rows:
+        code = _normalize_code(values.get("course_code"))
+        kind = _text(values.get("condition_kind"))
+        value = _whole_number(values.get("condition_value"))
+        mandatory_text = _text(values.get("condition_mandatory"))
+        if code is None:
+            _error(errors, SHEET_CONDITIONS, row_number, "کد درس باید دقیقاً ۷ رقم باشد.")
+        elif kind not in {"min_units", "min_term"}:
+            _error(errors, SHEET_CONDITIONS, row_number, "نوع شرط باید min_units یا min_term باشد.")
+        elif value is None or value < 1:
+            _error(errors, SHEET_CONDITIONS, row_number, "مقدار شرط باید عدد صحیح مثبت باشد.")
+        elif mandatory_text and mandatory_text not in {"الزامی", "ترجیحی"}:
+            _error(errors, SHEET_CONDITIONS, row_number, "الزام باید «الزامی» یا «ترجیحی» باشد.")
+        else:
+            result.append((
+                CourseCondition(
+                    course_code=code, kind=kind, value=value,
+                    mandatory=mandatory_text != "ترجیحی",
+                    note=_text(values.get("note")) or None,
+                ),
+                row_number,
+            ))
+    return result
+
+
+def _read_equivalents(workbook, errors):
+    if SHEET_EQUIVALENTS not in workbook.sheetnames:
+        return []
+    rows = _read_rows(
+        workbook[SHEET_EQUIVALENTS], ("course_code", "equivalent_codes"), errors
+    )
+    result = []
+    for row_number, values in rows:
+        code = _normalize_code(values.get("course_code"))
+        parts = [p.strip() for p in _text(values.get("equivalent_codes")).split("+")]
+        if code is None:
+            _error(errors, SHEET_EQUIVALENTS, row_number, "کد درس باید دقیقاً ۷ رقم باشد.")
+        elif not parts or any(len(p) != 7 or not p.isdigit() for p in parts):
+            _error(errors, SHEET_EQUIVALENTS, row_number, "کد درس معادل باید یک یا چند کد ۷ رقمی (با +) باشد.")
+        else:
+            result.append((
+                CourseEquivalent(
+                    course_code=code,
+                    equivalent_codes="+".join(parts),
+                    name=_text(values.get("equivalent_name")) or None,
+                    note=_text(values.get("note")) or None,
+                ),
+                row_number,
+            ))
+    return result
+
+
+def _canonical_day(value):
+    key = _text(value).replace(_ZWNJ, "").replace(" ", "").casefold()
+    for day in _PERSIAN_DAYS:
+        if day.replace(_ZWNJ, "") == key:
+            return day
+    english = {"saturday": 0, "sunday": 1, "monday": 2, "tuesday": 3,
+               "wednesday": 4, "thursday": 5, "friday": 6}
+    return _PERSIAN_DAYS[english[key]] if key in english else None
+
+
+def _parse_exam_date(value):
+    """Accept Jalali text (1405/10/24), ISO text, or a date/datetime cell."""
+    if isinstance(value, datetime):
+        return value.date()
+    if isinstance(value, date):
+        return value
+    text = _text(value).translate(_DIGITS).replace("-", "/")
+    parts = text.split("/")
+    if len(parts) != 3 or not all(p.isdigit() for p in parts):
+        return None
+    year, month, day = (int(p) for p in parts)
+    try:
+        if year < 1700:
+            return jdatetime.date(year, month, day).togregorian()
+        return date(year, month, day)
+    except ValueError:
+        return None
 
 
 def _read_rows(sheet, required_columns, errors):

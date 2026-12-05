@@ -53,13 +53,23 @@
         {% else %}
           <div class="alert alert-success" role="status">جمع واحدها با مقدار اعلام‌شده در فایل مطابقت دارد.</div>
         {% endif %}
+        {% if import_preview.unknown_codes %}
+        <div class="alert alert-info" role="status">
+          این کدها در فهرست ترم و جدول معادل‌ها نیستند و در محاسبه پیش‌نیازها تأثیری ندارند:
+          {{ import_preview.unknown_codes | join("، ") }}
+        </div>
+        {% endif %}
         <form method="post" action="{{ url_for('student.confirm_profile_import') }}">
           <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
           <input type="hidden" name="source" value="{{ import_preview.source }}">
+          {% if import_preview.source == "transcript" %}
+          <input type="hidden" name="completed_terms" value="{{ import_preview.completed_terms or '' }}">
+          <input type="hidden" name="passed_units" value="{{ import_preview.reported_units }}">
+          {% endif %}
           <div id="import-course-codes" class="row g-2 mb-3">
             {% for code in import_preview.course_codes %}
             <div class="col-12 col-sm-6 col-md-4 import-course-code">
-              <label class="form-label small">کد درس</label>
+              <label class="form-label small">{{ import_preview.course_names.get(code, "درس خارج از فهرست ترم (کد قدیمی)") }}</label>
               <input class="form-control" name="course_codes" value="{{ code }}" maxlength="7"
                      inputmode="numeric" pattern="[0-9]{7}" aria-label="کد درس">
             </div>

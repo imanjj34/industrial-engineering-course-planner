@@ -96,3 +96,40 @@ def test_available_courses_marks_every_unavailable_course_with_a_reason():
 
     assert {course["code"] for course in result.courses} == {"A"}
     assert set(result.reasons) == {"B", "C"}
+
+
+# ---- equivalents and entry conditions ----
+
+from app.services.rules import expand_passed  # noqa: E402
+
+
+def test_expand_passed_counts_single_and_combined_equivalents():
+    equivalents = [("2000001", "1111111"), ("3000001", "4444441+4444442")]
+    assert expand_passed({"1111111"}, equivalents) == {"1111111", "2000001"}
+    assert "3000001" not in expand_passed({"4444441"}, equivalents)
+    assert "3000001" in expand_passed({"4444441", "4444442"}, equivalents)
+
+
+def _course(code, units=3):
+    return {"code": code, "name": f"درس {code}", "total_units": units}
+
+
+def test_mandatory_min_units_blocks_and_preferred_only_warns():
+    courses = [_course("1000001"), _course("1000002")]
+    conditions = [
+        {"course_code": "1000001", "kind": "min_units", "value": 60, "mandatory": True},
+        {"course_code": "1000002", "kind": "min_units", "value": 50, "mandatory": False},
+    ]
+    result = available_courses(courses, [], set(), set(), conditions, passed_units=40)
+    assert [c["code"] for c in result.courses] == ["1000002"]
+    assert "1000001" in result.reasons
+    assert "1000002" in result.notes
+
+
+def test_min_term_condition_and_unknown_values_do_not_block():
+    courses = [_course("1000001")]
+    conditions = [{"course_code": "1000001", "kind": "min_term", "value": 6, "mandatory": True}]
+    blocked = available_courses(courses, [], set(), set(), conditions, current_term=5)
+    allowed = available_courses(courses, [], set(), set(), conditions, current_term=6)
+    unknown = available_courses(courses, [], set(), set(), conditions, current_term=None)
+    assert not blocked.courses and allowed.courses and unknown.courses
