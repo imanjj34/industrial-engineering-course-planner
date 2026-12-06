@@ -13,6 +13,17 @@ _DAY_NAMES = {
 }
 
 
+_PARITY_LABELS = {"even": "زوج", "odd": "فرد"}
+
+TIMELINE_DAYS = ("شنبه", "یکشنبه", "دوشنبه", "سه‌شنبه", "چهارشنبه", "پنجشنبه")
+TIMELINE_LANE_HEIGHT = 56
+
+
+def display_parity(parity):
+    """Persian label of a stored week parity (``even``/``odd``/None)."""
+    return _PARITY_LABELS.get(parity, parity) if parity else None
+
+
 def find_conflicts(offerings):
     """Return class-time conflicts first, followed by exam-time conflicts."""
     offerings = list(offerings)
@@ -155,3 +166,106 @@ def _value(item, key, default=None):
     if isinstance(item, Mapping):
         return item.get(key, default)
     return getattr(item, key, default)
+
+
+def build_timeline(offerings, days=TIMELINE_DAYS):
+    """Rows = week days, columns = hours; used by the printable page.
+
+    Every class session becomes a block positioned in percent of the time
+    axis (right-to-left). Overlapping sessions get separate lanes and the
+    sessions that really clash (same rule as :func:`find_conflicts`) are
+    flagged. ``planner.js`` draws the same picture live in the browser.
+    """
+    entries = []
+    for offering in offerings:
+        for index, class_session in enumerate(_value(offering, "sessions", ())):
+            start = _minutes(_value(class_session, "start_time"))
+            end = _minutes(_value(class_session, "end_time"))
+            entries.append(
+                {
+                    "offering": offering,
+                    "index": index,
+                    "day": _value(class_session, "day"),
+                    "parity": _value(class_session, "week_parity"),
+                    "start": start,
+                    "end": end,
+                }
+            )
+
+    if entries:
+        axis_from = min(item["start"] for item in entries) // 60 * 60
+        axis_to = -(-max(item["end"] for item in entries) // 60) * 60
+    else:
+        axis_from, axis_to = 8 * 60, 20 * 60
+    axis_to = max(axis_to, axis_from + 60)
+    span = axis_to - axis_from
+
+    conflicted = set()
+    for position, first in enumerate(entries):
+        for second in entries[position + 1 :]:
+            if first["offering"] is second["offering"]:
+                continue
+            if (
+                _same_day(first["day"], second["day"])
+                and _weeks_overlap(first["parity"], second["parity"])
+                and max(first["start"], second["start"])
+                < min(first["end"], second["end"])
+            ):
+                conflicted.add((id(first["offering"]), first["index"]))
+                conflicted.add((id(second["offering"]), second["index"]))
+
+    rows = {_day_key(day): {"label": day, "items": []} for day in days}
+    for item in entries:
+        key = _day_key(item["day"])
+        rows.setdefault(key, {"label": _display_day(item["day"]), "items": []})
+        rows[key]["items"].append(item)
+
+    result_rows = []
+    for row in rows.values():
+        lane_ends = []
+        blocks = []
+        for item in sorted(row["items"], key=lambda e: (e["start"], e["end"])):
+            lane = next((n for n, end in enumerate(lane_ends) if end <= item["start"]), None)
+            if lane is None:
+                lane = len(lane_ends)
+                lane_ends.append(item["end"])
+            else:
+                lane_ends[lane] = item["end"]
+            offering = item["offering"]
+            blocks.append(
+                {
+                    "course_name": _value(offering, "course_name"),
+                    "course_type": _value(offering, "course_type"),
+                    "group": _value(offering, "group_number"),
+                    "instructor": _value(offering, "instructor"),
+                    "start": _clock(item["start"]),
+                    "end": _clock(item["end"]),
+                    "parity": display_parity(item["parity"]),
+                    "right": round((item["start"] - axis_from) / span * 100, 3),
+                    "width": round((item["end"] - item["start"]) / span * 100, 3),
+                    "top": lane * TIMELINE_LANE_HEIGHT + 2,
+                    "height": TIMELINE_LANE_HEIGHT - 4,
+                    "conflict": (id(offering), item["index"]) in conflicted,
+                }
+            )
+        result_rows.append(
+            {
+                "label": row["label"],
+                "blocks": blocks,
+                "height": max(1, len(lane_ends)) * TIMELINE_LANE_HEIGHT,
+            }
+        )
+    return {
+        "hours": [_clock(axis_from + n * 60) for n in range((axis_to - axis_from) // 60)],
+        "rows": result_rows,
+        "has_blocks": bool(entries),
+    }
+
+
+def _minutes(value):
+    value = _time_value(value)
+    return value.hour * 60 + value.minute
+
+
+def _clock(minutes):
+    return f"{minutes // 60:02d}:{minutes % 60:02d}"

@@ -46,7 +46,12 @@ from ...services.rules import (
     resolve_selection,
     total_units,
 )
-from ...services.scheduler import display_day, find_conflicts
+from ...services.scheduler import (
+    build_timeline,
+    display_day,
+    display_parity,
+    find_conflicts,
+)
 from . import student_bp
 
 
@@ -103,9 +108,9 @@ def home():
         context["alternatives"],
         current_app.config["ELECTIVE_UNITS_REQUIRED"],
     )
-    matched_units = sum(item["passed_units"] for item in progress["categories"]) + progress[
-        "elective"
-    ]["passed_units"]
+    matched_units = sum(
+        course.total_units for course in all_courses if course.code in context["passed"]
+    )
     outside_catalog = (
         max(0, student.passed_units - matched_units)
         if student.passed_units is not None
@@ -121,6 +126,7 @@ def home():
         has_catalog=bool(all_courses),
         progress=progress,
         outside_catalog_units=outside_catalog,
+        skill_units=progress["skill_passed_units"],
     )
 
 
@@ -527,14 +533,36 @@ def planner_print():
         saved_data.get("offering_ids", []), offering_data
     )
     selected = [offering_data[offering_id] for offering_id in selected_ids]
-    schedule, other_days = _weekly_schedule(selected)
+    student = db.session.get(Student, student_code)
+    exams = []
+    for item in selected:
+        for exam in item["exams"]:
+            exams.append(
+                {
+                    "course_name": item["course_name"],
+                    "group_number": item["group_number"],
+                    "date": exam["date"],
+                    "date_fa": jdatetime.date.fromgregorian(date=exam["date"]).strftime(
+                        "%Y/%m/%d"
+                    ),
+                    "start_time": exam["start_time"],
+                    "end_time": exam["end_time"],
+                    "exam_type": exam.get("exam_type"),
+                }
+            )
+    exams.sort(key=lambda exam: (exam["date"], exam["start_time"]))
+    unit_count = sum(item["total_units"] for item in selected)
     return render_template(
         "student/planner_print.html",
-        schedule=schedule,
-        other_days=other_days,
-        selected_offerings=selected,
+        timeline=build_timeline(selected),
+        selected_offerings=sorted(
+            selected,
+            key=lambda item: (item["term_number"] is None, item["term_number"] or 0, item["course_name"]),
+        ),
+        exams=exams,
         conflicts=find_conflicts(selected),
-        unit_count=sum(item["total_units"] for item in selected),
+        unit_count=unit_count,
+        unit_limit=max_units(student.previous_gpa),
         student_code=student_code,
     )
 
@@ -684,6 +712,7 @@ def _planner_offering_data(offering, course):
         "course_code": course.code,
         "course_name": course.name,
         "course_type": course.course_type,
+        "term_number": course.term_number,
         "total_units": course.total_units,
         "group_number": offering.group_number,
         "instructor": offering.instructor,
@@ -793,18 +822,33 @@ def _render_planner(
         offering_data[item]["course_code"] for item in selected_ids if item in offering_data
     }
     priority_codes &= set(offerings_by_course)
-    offerings_by_course = dict(
-        sorted(
-            offerings_by_course.items(),
-            key=lambda entry: entry[0] not in priority_codes,
+
+    def _order(entry):
+        course_code, course_offerings = entry
+        term = course_offerings[0]["term_number"]
+        return (
+            course_code not in priority_codes,      # saved courses first
+            term is None,                           # then by suggested term
+            term or 0,
+            course_offerings[0]["course_name"],
         )
-    )
+
+    offerings_by_course = dict(sorted(offerings_by_course.items(), key=_order))
+    priority_items = [
+        (code, items) for code, items in offerings_by_course.items() if code in priority_codes
+    ]
+    other_groups = {}
+    for code, items in offerings_by_course.items():
+        if code not in priority_codes:
+            other_groups.setdefault(items[0]["term_number"], []).append((code, items))
     planner_data = _planner_json(offerings_by_course, selected_ids, unit_limit)
     return (
         render_template(
             template,
             offerings_by_course=offerings_by_course,
             priority_codes=priority_codes,
+            priority_items=priority_items,
+            other_groups=other_groups,
             planner_data=planner_data,
             selected_ids=set(selected_ids),
             preferred_instructors=preferred_instructors,
@@ -839,7 +883,7 @@ def _planner_json(offerings_by_course, selected_ids, unit_limit):
                         "day": display_day(session_item["day"]),
                         "start": session_item["start_time"].strftime("%H:%M"),
                         "end": session_item["end_time"].strftime("%H:%M"),
-                        "parity": session_item["week_parity"],
+                        "parity": display_parity(session_item["week_parity"]),
                     }
                     for session_item in item["sessions"]
                 ],

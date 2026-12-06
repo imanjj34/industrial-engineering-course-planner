@@ -164,12 +164,12 @@
         block.style.top = `${item.lane * LANE_HEIGHT + 2}px`;
         block.style.height = `${LANE_HEIGHT - 4}px`;
         const parity = item.session.parity ? ` (هفته ${item.session.parity})` : "";
-        const title = `${bad ? "⚠ تداخل · " : ""}${item.offering.course_name} · گروه ${item.offering.group} · ${item.offering.instructor} · ${item.session.start}–${item.session.end}${parity}`;
+        const title = `${bad ? "⚠ تداخل · " : ""}${item.offering.course_name} · گروه ${item.offering.group} · ${item.offering.instructor} · ${item.session.start} تا ${item.session.end}${parity}`;
         block.title = title;
         block.setAttribute("aria-label", title);
         block.append(el("strong", "", `${bad ? "⚠ " : ""}${item.offering.course_name}`));
         block.append(document.createElement("br"));
-        block.append(document.createTextNode(`گروه ${item.offering.group} · ${item.session.start}–${item.session.end}${parity}`));
+        block.append(document.createTextNode(`گروه ${item.offering.group} · ${item.session.start} تا ${item.session.end}${parity}`));
         track.append(block);
       });
       line.append(track);
@@ -196,7 +196,7 @@
     exams.sort((x, y) => x.exam.date.localeCompare(y.exam.date) || x.exam.start.localeCompare(y.exam.start));
     exams.forEach(({ offering, exam, index }) => {
       const bad = conflicts.badExams.has(`${offering.id}|${index}`);
-      const item = el("li", bad ? "text-danger fw-semibold" : "", `${bad ? "⚠ " : ""}${exam.date_fa} · ${exam.start}–${exam.end} · ${offering.course_name} (گروه ${offering.group})${exam.type ? ` · ${exam.type}` : ""}`);
+      const item = el("li", bad ? "text-danger fw-semibold" : "", `${bad ? "⚠ " : ""}${exam.date_fa} · ${exam.start} تا ${exam.end} · ${offering.course_name} (گروه ${offering.group})${exam.type ? ` · ${exam.type}` : ""}`);
       examList.append(item);
     });
     $("exam-empty").classList.toggle("d-none", exams.length > 0 || !chosen.length);
@@ -205,7 +205,7 @@
     text.replaceChildren();
     chosen.forEach((offering) => {
       const when = offering.sessions.length
-        ? offering.sessions.map((s) => `${s.day} ${s.start}–${s.end}${s.parity ? ` (${s.parity})` : ""}`).join("، ")
+        ? offering.sessions.map((s) => `${s.day} ${s.start} تا ${s.end}${s.parity ? ` (${s.parity})` : ""}`).join("، ")
         : "زمان ثبت نشده";
       text.append(el("li", "", `${offering.course_name} (گروه ${offering.group}، ${offering.instructor}): ${when}`));
     });
@@ -257,8 +257,9 @@
       document.querySelectorAll('.planner-course-col[data-priority="0"]').forEach((col) => {
         col.classList.toggle("d-none", onlyPriority.checked);
       });
-      const heading = $("other-courses-heading");
-      if (heading) heading.classList.toggle("d-none", onlyPriority.checked);
+      document.querySelectorAll(".other-courses-heading").forEach((heading) => {
+        heading.classList.toggle("d-none", onlyPriority.checked);
+      });
     });
   }
 

@@ -8,6 +8,7 @@ from werkzeug.security import generate_password_hash
 from .config import Config
 from .extensions import csrf, db, limiter
 from .services.course_types import TYPE_ORDER, course_type_info
+from .services.scheduler import display_day, display_parity
 
 
 class MemoryOnlyRequest(Request):
@@ -49,7 +50,10 @@ def create_app(config_object=None):
             db.create_all()
 
     app.jinja_env.globals.update(
-        course_type_info=course_type_info, course_type_order=TYPE_ORDER
+        course_type_info=course_type_info,
+        course_type_order=TYPE_ORDER,
+        display_parity=display_parity,
+        display_day=display_day,
     )
     app.register_blueprint(student_bp)
     app.register_blueprint(admin_bp, url_prefix="/admin")

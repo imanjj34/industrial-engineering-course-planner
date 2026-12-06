@@ -43,10 +43,18 @@ def test_passing_one_course_of_a_group_completes_the_requirement():
 
 
 def test_elective_units_are_capped_at_the_required_amount():
-    result = degree_progress(COURSES, {"7", "8"}, ALTERNATIVES, elective_required=4)
+    result = degree_progress(COURSES, {"7"}, ALTERNATIVES, elective_required=2)
     elective = result["elective"]
-    assert elective["passed_units"] == 5 and elective["counted_units"] == 4
+    assert elective["passed_units"] == 3 and elective["counted_units"] == 2
     assert elective["extra_units"] == 1 and elective["remaining_units"] == 0
+
+
+def test_skill_electives_are_outside_the_140_units():
+    without = degree_progress(COURSES, set(), ALTERNATIVES, 22)
+    result = degree_progress(COURSES, {"8"}, ALTERNATIVES, 22)   # 8 = اختیاری-مهارتی, 2 units
+    assert result["elective"]["passed_units"] == 0
+    assert result["passed_total"] == 0 and result["required_total"] == without["required_total"]
+    assert result["skill_passed_units"] == 2
 
 
 def test_zero_unit_internship_course_is_not_required():
@@ -57,5 +65,5 @@ def test_zero_unit_internship_course_is_not_required():
 
 def test_percent_and_remaining_total():
     done = {c.code for c in COURSES}
-    result = degree_progress(COURSES, done, ALTERNATIVES, elective_required=5)
+    result = degree_progress(COURSES, done, ALTERNATIVES, elective_required=3)
     assert result["remaining_total"] == 0 and result["percent"] == 100

@@ -10,15 +10,38 @@
       src: url("{{ url_for('static', filename='fonts/Vazirmatn-Regular.woff2') }}") format("woff2");
       font-display: swap;
     }
-    body { font-family: Vazirmatn, sans-serif; direction: rtl; color: #172b4d; margin: 24px; }
-    .toolbar { display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; }
+    * { box-sizing: border-box; }
+    body { font-family: Vazirmatn, sans-serif; direction: rtl; color: #172b4d; margin: 24px; font-size: 14px; }
+    h1 { font-size: 1.4rem; margin: 0 0 4px; }
+    h2 { font-size: 1.05rem; margin: 22px 0 8px; }
+    .toolbar { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; margin-bottom: 12px; }
     button { font: inherit; padding: 8px 16px; cursor: pointer; }
-    table { width: 100%; border-collapse: collapse; table-layout: fixed; }
-    th, td { border: 1px solid #87909c; padding: 8px; vertical-align: top; }
-    th { background: #edf1f5; }
-    .schedule-entry { border: 1px solid #c7d0dc; border-radius: 6px; padding: 8px; margin-bottom: 8px; break-inside: avoid; }
-    .small { display: block; font-size: 0.85em; margin-top: 4px; }
-    .conflicts { margin-top: 18px; border: 1px solid #d99b37; padding: 12px; }
+    .muted { color: #475467; }
+    .type-main { --tc: #b42318; --tb: #fef3f2; }
+    .type-base { --tc: #175cd3; --tb: #eff8ff; }
+    .type-general { --tc: #067647; --tb: #ecfdf3; }
+    .type-elective { --tc: #b54708; --tb: #fffaeb; }
+    .type-skill { --tc: #6941c6; --tb: #f4f3ff; }
+    .type-internship, .type-unknown { --tc: #475467; --tb: #f2f4f7; }
+    .badge { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: .78rem;
+      background: var(--tb); color: var(--tc); border: 1px solid var(--tc); }
+    /* timeline: rows = days, columns = hours, time runs right to left */
+    .tl { border: 1px solid #98a2b3; border-radius: 6px; overflow: hidden; }
+    .tl-row { display: flex; border-top: 1px solid #98a2b3; break-inside: avoid; }
+    .tl-row:first-child { border-top: 0; }
+    .tl-label { flex: 0 0 5.5rem; padding: 6px 8px; font-weight: 700; background: #f2f4f7; display: flex; align-items: center; }
+    .tl-track { position: relative; flex: 1; }
+    .tl-head .tl-track { display: flex; background: #f2f4f7; }
+    .tl-hour { flex: 1; font-size: .75rem; padding: 4px; border-inline-start: 1px solid #d0d5dd; }
+    .tl-cell { position: absolute; top: 0; bottom: 0; border-inline-start: 1px solid #e4e7ec; }
+    .tl-block { position: absolute; overflow: hidden; border-radius: 5px; padding: 2px 6px; font-size: .74rem; line-height: 1.3;
+      background: var(--tb); color: #1d2939; border: 1px solid var(--tc); border-inline-start-width: 4px; }
+    .tl-conflict { outline: 2px dashed #d92d20; outline-offset: 1px; }
+    table { width: 100%; border-collapse: collapse; }
+    th, td { border: 1px solid #98a2b3; padding: 6px 8px; text-align: start; vertical-align: top; }
+    th { background: #f2f4f7; }
+    tr { break-inside: avoid; }
+    .conflicts { margin-top: 18px; border: 1px solid #d99b37; border-radius: 6px; padding: 10px 14px; break-inside: avoid; }
     @page { size: A4 landscape; margin: 12mm; }
     @media print {
       body { margin: 0; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
@@ -30,12 +53,87 @@
   <header class="toolbar">
     <div>
       <h1>برنامهٔ هفتگی انتخاب واحد</h1>
-      <div>دانشجو: {{ student_code }} · {{ selected_offerings|length }} درس · {{ unit_count }} واحد</div>
+      <div class="muted">دانشجو: {{ student_code }} · {{ selected_offerings|length }} درس · {{ unit_count }} واحد (سقف مجاز {{ unit_limit }} واحد)
+        {% if unit_count > unit_limit %}· <strong>بیش از سقف مجاز</strong>{% endif %}</div>
     </div>
     <button type="button" onclick="document.fonts.ready.then(() => window.print())">چاپ / ذخیره به‌صورت PDF</button>
   </header>
-  {% set preferred_instructors = {} %}
-  {% include "student/_weekly_schedule.html" %}
+
+  {% if not selected_offerings %}
+  <p class="muted">هنوز پیش‌نویسی ذخیره نشده است؛ در برنامه‌ریز گروه‌ها را انتخاب و ذخیره کنید.</p>
+  {% else %}
+
+  <section aria-label="جدول زمانی هفتگی">
+    <div class="tl">
+      <div class="tl-row tl-head">
+        <div class="tl-label">روز / ساعت</div>
+        <div class="tl-track">
+          {% for hour in timeline.hours %}<div class="tl-hour">{{ hour }}</div>{% endfor %}
+        </div>
+      </div>
+      {% for row in timeline.rows %}
+      <div class="tl-row">
+        <div class="tl-label">{{ row.label }}</div>
+        <div class="tl-track" style="height: {{ row.height }}px">
+          {% for hour in timeline.hours %}<div class="tl-cell" style="right: {{ (loop.index0 * 100 / timeline.hours|length)|round(3) }}%"></div>{% endfor %}
+          {% for block in row.blocks %}
+          {% set info = course_type_info(block.course_type) %}
+          <div class="tl-block type-{{ info.css }}{% if block.conflict %} tl-conflict{% endif %}"
+               style="right: {{ block.right }}%; width: {{ block.width }}%; top: {{ block.top }}px; height: {{ block.height }}px"
+               title="{{ block.course_name }} · گروه {{ block.group }} · {{ block.instructor }}">
+            <strong>{% if block.conflict %}⚠ {% endif %}{{ block.course_name }}</strong><br>
+            گروه {{ block.group }} · {{ block.start }} تا {{ block.end }}{% if block.parity %} (هفته {{ block.parity }}){% endif %}
+          </div>
+          {% endfor %}
+        </div>
+      </div>
+      {% endfor %}
+    </div>
+  </section>
+
+  <h2>دروس انتخاب‌شده</h2>
+  <table>
+    <thead>
+      <tr><th>درس</th><th>کد</th><th>نوع</th><th>واحد</th><th>ترم پیشنهادی</th><th>گروه</th><th>استاد</th><th>زمان کلاس</th></tr>
+    </thead>
+    <tbody>
+      {% for item in selected_offerings %}
+      {% set info = course_type_info(item.course_type) %}
+      <tr>
+        <td>{{ item.course_name }}</td>
+        <td>{{ item.course_code }}</td>
+        <td><span class="badge type-{{ info.css }}">{{ info.label }}</span></td>
+        <td>{{ item.total_units }}</td>
+        <td>{{ item.term_number or "—" }}</td>
+        <td>{{ item.group_number }}</td>
+        <td>{{ item.instructor }}</td>
+        <td>
+          {% for class_session in item.sessions %}
+          {{ display_day(class_session.day) }} {{ class_session.start_time.strftime("%H:%M") }} تا {{ class_session.end_time.strftime("%H:%M") }}{% if class_session.week_parity %} (هفته {{ display_parity(class_session.week_parity) }}){% endif %}{% if not loop.last %}<br>{% endif %}
+          {% else %}ثبت نشده{% endfor %}
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+
+  {% if exams %}
+  <h2>برنامه امتحانات</h2>
+  <table>
+    <thead><tr><th>تاریخ</th><th>ساعت</th><th>درس</th><th>گروه</th></tr></thead>
+    <tbody>
+      {% for exam in exams %}
+      <tr>
+        <td>{{ exam.date_fa }}</td>
+        <td>{{ exam.start_time.strftime("%H:%M") }} تا {{ exam.end_time.strftime("%H:%M") }}</td>
+        <td>{{ exam.course_name }}{% if exam.exam_type %} ({{ exam.exam_type }}){% endif %}</td>
+        <td>{{ exam.group_number }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% endif %}
+
   {% if conflicts %}
   <section class="conflicts">
     <strong>هشدار تداخل</strong>
@@ -53,6 +151,7 @@
       {% endfor %}
     </ul>
   </section>
+  {% endif %}
   {% endif %}
 </body>
 </html>

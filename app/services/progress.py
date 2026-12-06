@@ -6,7 +6,9 @@ All courses of the mandatory types must be passed; of the elective types only
 """
 
 MANDATORY_TYPES = ("عمومی", "پایه", "اصلی")
-ELECTIVE_TYPES = ("اختیاری", "اختیاری-مهارتی")
+ELECTIVE_TYPES = ("اختیاری",)
+# Skill electives are not part of the 140 units; they only affect the GPA.
+SKILL_TYPES = ("اختیاری-مهارتی",)
 
 
 def degree_progress(courses, passed, alternatives=(), elective_required=22):
@@ -47,6 +49,10 @@ def degree_progress(courses, passed, alternatives=(), elective_required=22):
         "extra_units": max(0, elective_passed - elective_required),
     }
 
+    skill_passed_units = sum(
+        c.total_units for c in courses if c.course_type in SKILL_TYPES and c.code in passed
+    )
+
     required_total = sum(c["required_units"] for c in categories) + elective_required
     passed_total = (
         sum(c["passed_units"] for c in categories) + elective["counted_units"]
@@ -54,6 +60,7 @@ def degree_progress(courses, passed, alternatives=(), elective_required=22):
     return {
         "categories": categories,
         "elective": elective,
+        "skill_passed_units": skill_passed_units,
         "required_total": required_total,
         "passed_total": passed_total,
         "remaining_total": max(0, required_total - passed_total),

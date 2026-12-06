@@ -612,7 +612,7 @@ def test_planner_lists_saved_courses_first_and_exposes_live_data(student_app):
     html = client.get("/planner").get_data(as_text=True)
     names = [n.strip() for n in re.findall(r'<h3 class="h6 mb-1">([^<]+?)\s*<span', html)]
     assert names[0] == "ج" and set(names) == {"ج", "الف", "ب"}   # saved course first
-    assert "درس‌های انتخاب‌شدهٔ شما" in html and 'id="tab-schedule"' in html
+    assert "درس‌های ذخیره‌شدهٔ شما" in html and 'id="tab-schedule"' in html
     blob = re.search(r'<script type="application/json" id="planner-data">(.*?)</script>', html, re.S)
     data = json.loads(blob.group(1))
     assert data["days"][0] == "شنبه" and len(data["offerings"]) == 3
@@ -633,3 +633,48 @@ def test_home_shows_degree_progress_with_the_elective_requirement(student_app):
     assert "فقط 22 واحد اختیاری لازم است" in html
     assert "3 از 6 واحد" in html            # mandatory: passed الف of الف+ب
     assert "دروس اجباری باقی‌مانده" in html and "ب · 3 واحد" in html
+
+
+def test_planner_orders_saved_courses_first_then_by_suggested_term(student_app):
+    _term_courses(student_app)
+    with student_app.app_context():
+        db.session.add_all([
+            Course(code="4444444", name="د", total_units=3, course_type="اصلی", term_number=1),
+            Course(code="5555555", name="ه", total_units=3, course_type="اصلی"),
+        ])
+        db.session.flush()
+        for code in ("4444444", "5555555"):
+            db.session.add(Offering(course_code=code, group_number="01", instructor="استاد"))
+        db.session.commit()
+    client = student_app.test_client()
+    login(client)
+    client.post(
+        "/courses",
+        data={"csrf_token": csrf_token(client, "/courses"), "course_codes": ["3333333"]},
+    )
+    html = client.get("/planner").get_data(as_text=True)
+    names = [n.strip() for n in re.findall(r'<h3 class="h6 mb-1">([^<]+?)\s*<span', html)]
+    # saved course, then term 1, term 2 (by name), term 4 is saved already, unknown term last
+    assert names == ["ج", "د", "الف", "ب", "ه"]
+    assert html.index("ترم پیشنهادی 1") < html.index("ترم پیشنهادی 2") < html.index("بدون ترم پیشنهادی")
+
+
+def test_week_parity_is_shown_in_persian_not_as_even_odd(student_app):
+    from datetime import time
+
+    from app.models import Offering, Session
+
+    _term_courses(student_app)
+    with student_app.app_context():
+        offering = Offering.query.filter_by(course_code="1111111").one()
+        db.session.get(Session, offering.sessions[0].id).week_parity = "even"
+        db.session.commit()
+    client = student_app.test_client()
+    login(client)
+    html = client.get("/planner").get_data(as_text=True)
+    assert "(زوج)" in html and "(even)" not in html
+    import json
+
+    blob = re.search(r'<script type="application/json" id="planner-data">(.*?)</script>', html, re.S)
+    sessions = [s for o in json.loads(blob.group(1))["offerings"].values() for s in o["sessions"]]
+    assert "زوج" in {item["parity"] for item in sessions}

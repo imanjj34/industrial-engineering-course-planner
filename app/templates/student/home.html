@@ -60,13 +60,18 @@
                 <div class="progress-bar" style="width: {{ elective_percent }}%; background: var(--tc)"></div>
               </div>
               <div class="small text-secondary mt-2">
-                فقط {{ elective.required_units }} واحد اختیاری لازم است (شامل اختیاری مهارتی)
+                فقط {{ elective.required_units }} واحد اختیاری لازم است
                 {% if elective.extra_units %}· {{ elective.extra_units }} واحد اضافه گذرانده‌اید{% endif %}
               </div>
             </div>
           </div>
         </div>
 
+        {% if skill_units %}
+        <p class="small text-secondary mt-3 mb-0">
+          {{ skill_units }} واحد اختیاری مهارتی گذرانده‌اید؛ این درس‌ها جزو ۱۴۰ واحد نیستند و فقط روی معدل اثر دارند.
+        </p>
+        {% endif %}
         {% if outside_catalog_units %}
         <p class="small text-secondary mt-3 mb-0">
           {{ outside_catalog_units }} واحد از کارنامه با درس‌های فهرست ترم تطبیق داده نشد (کد قدیمی بدون معادل)؛ در این آمار نیامده است.

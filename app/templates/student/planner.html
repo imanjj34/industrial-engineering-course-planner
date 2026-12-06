@@ -9,7 +9,8 @@
   <section class="border rounded-3 p-3 h-100 planner-course type-card type-{{ info.css }}">
     <h3 class="h6 mb-1">{{ course.course_name }} {{ types.badge(course.course_type) }}
       {% if is_priority %}<span class="badge text-bg-primary">انتخاب‌شده</span>{% endif %}</h3>
-    <div class="small text-secondary mb-2">{{ course.course_code }} · {{ course.total_units }} واحد</div>
+    <div class="small text-secondary mb-2">{{ course.course_code }} · {{ course.total_units }} واحد
+      {% if course.term_number %}· ترم پیشنهادی {{ course.term_number }}{% endif %}</div>
     <div class="small fw-semibold mb-1">گروه و استاد</div>
     <label class="form-check border rounded p-2 mb-2 offering-choice bg-white" data-instructor="">
       <input class="form-check-input offering-radio" type="radio" name="offering_{{ course_code }}" value=""
@@ -26,7 +27,7 @@
         {% if offering.sessions %}
         <span class="d-block small text-secondary">
           {% for class_session in offering.sessions %}
-          {{ class_session.day }} {{ class_session.start_time.strftime("%H:%M") }}–{{ class_session.end_time.strftime("%H:%M") }}{% if class_session.week_parity %} ({{ class_session.week_parity }}){% endif %}{% if not loop.last %}، {% endif %}
+          {{ class_session.day }} {{ class_session.start_time.strftime("%H:%M") }} تا {{ class_session.end_time.strftime("%H:%M") }}{% if class_session.week_parity %} ({{ display_parity(class_session.week_parity) }}){% endif %}{% if not loop.last %}، {% endif %}
           {% endfor %}
         </span>
         {% else %}
@@ -113,7 +114,7 @@
                   {% endfor %}
                 </select>
               </div>
-              {% if priority_codes %}
+              {% if priority_items %}
               <div class="col-12 col-md-6">
                 <label class="form-check">
                   <input class="form-check-input" type="checkbox" id="only-priority">
@@ -124,20 +125,24 @@
             </div>
 
             {% if offerings_by_course %}
-            {% if priority_codes %}
-            <h2 class="h6 text-secondary">درس‌های انتخاب‌شدهٔ شما</h2>
+            {% if priority_items %}
+            <h2 class="h6 text-secondary">درس‌های ذخیره‌شدهٔ شما (اولویت نمایش)</h2>
             <div class="row g-3 mb-4">
-              {% for course_code, course_offerings in offerings_by_course.items() if course_code in priority_codes %}
+              {% for course_code, course_offerings in priority_items %}
               {{ course_card(course_code, course_offerings, true) }}
               {% endfor %}
             </div>
-            <h2 class="h6 text-secondary" id="other-courses-heading">سایر دروس قابل اخذ</h2>
             {% endif %}
-            <div class="row g-3">
-              {% for course_code, course_offerings in offerings_by_course.items() if course_code not in priority_codes %}
+            {% for term_number, items in other_groups.items() %}
+            <h2 class="h6 text-secondary other-courses-heading">
+              {% if priority_items %}سایر دروس · {% endif %}{% if term_number is none %}بدون ترم پیشنهادی{% else %}ترم پیشنهادی {{ term_number }}{% endif %}
+            </h2>
+            <div class="row g-3 mb-4">
+              {% for course_code, course_offerings in items %}
               {{ course_card(course_code, course_offerings, false) }}
               {% endfor %}
             </div>
+            {% endfor %}
             {% else %}
             <p class="text-secondary mb-0">برای درس‌های قابل اخذ گروهی تعریف نشده است.</p>
             {% endif %}

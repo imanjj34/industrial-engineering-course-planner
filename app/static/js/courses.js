@@ -8,7 +8,8 @@
   const limit = Number(form.dataset.unitLimit);
   const electiveRemaining = Number(form.dataset.electiveRemaining);
   const electiveRequired = Number(form.dataset.electiveRequired);
-  const ELECTIVE = new Set(["اختیاری", "اختیاری-مهارتی"]);
+  // skill electives ("اختیاری-مهارتی") are outside the 140 units, so they are not counted here
+  const ELECTIVE = new Set(["اختیاری"]);
   const countEl = document.getElementById("unit-count");
   const barEl = document.getElementById("unit-bar");
   const warningEl = document.getElementById("live-warning");
