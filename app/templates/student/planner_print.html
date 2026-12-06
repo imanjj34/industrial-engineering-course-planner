@@ -41,6 +41,7 @@
     th, td { border: 1px solid #98a2b3; padding: 6px 8px; text-align: start; vertical-align: top; }
     th { background: #f2f4f7; }
     tr { break-inside: avoid; }
+    .exam-conflict td { background: #fef3f2; }
     .conflicts { margin-top: 18px; border: 1px solid #d99b37; border-radius: 6px; padding: 10px 14px; break-inside: avoid; }
     @page { size: A4 landscape; margin: 12mm; }
     @media print {
@@ -120,14 +121,17 @@
   {% if exams %}
   <h2>برنامه امتحانات</h2>
   <table>
-    <thead><tr><th>تاریخ</th><th>ساعت</th><th>درس</th><th>گروه</th></tr></thead>
+    <thead><tr><th>تاریخ</th><th>روز</th><th>ساعت</th><th>درس</th><th>گروه</th><th>نوع</th><th>وضعیت</th></tr></thead>
     <tbody>
       {% for exam in exams %}
-      <tr>
+      <tr{% if exam.conflict %} class="exam-conflict"{% endif %}>
         <td>{{ exam.date_fa }}</td>
+        <td>{{ exam.weekday_fa }}</td>
         <td>{{ exam.start_time.strftime("%H:%M") }} تا {{ exam.end_time.strftime("%H:%M") }}</td>
-        <td>{{ exam.course_name }}{% if exam.exam_type %} ({{ exam.exam_type }}){% endif %}</td>
+        <td>{{ exam.course_name }}</td>
         <td>{{ exam.group_number }}</td>
+        <td>{{ exam.exam_type or "—" }}</td>
+        <td>{% if exam.conflict %}<strong>⚠ تداخل</strong>{% else %}✓ بدون تداخل{% endif %}</td>
       </tr>
       {% endfor %}
     </tbody>
@@ -145,7 +149,7 @@
           {{ conflict.day }}، {{ conflict.start_time.strftime("%H:%M") }} تا {{ conflict.end_time.strftime("%H:%M") }}
         {% else %}
           امتحان {{ conflict.course_a }} (گروه {{ conflict.group_a }}) و {{ conflict.course_b }} (گروه {{ conflict.group_b }})،
-          {{ conflict.date.strftime("%Y/%m/%d") }}، {{ conflict.start_time.strftime("%H:%M") }} تا {{ conflict.end_time.strftime("%H:%M") }}
+          {{ jalali(conflict.date) }}، {{ conflict.start_time.strftime("%H:%M") }} تا {{ conflict.end_time.strftime("%H:%M") }}
         {% endif %}
       </li>
       {% endfor %}

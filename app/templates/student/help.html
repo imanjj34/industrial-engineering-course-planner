@@ -1,0 +1,15 @@
+{% extends "student/base.html" %}
+{% block title %}راهنمای گلستان{% endblock %}
+{% block content %}
+<div class="row justify-content-center">
+  <div class="col-12 col-lg-9">
+    <section class="card border-0">
+      <div class="card-body p-4 p-md-5">
+        <article class="help-content">{{ content|safe }}</article>
+        <hr>
+        <a class="btn btn-primary" href="{{ url_for('student.data_entry') }}">رفتن به ورود اطلاعات</a>
+      </div>
+    </section>
+  </div>
+</div>
+{% endblock %}

@@ -8,7 +8,7 @@ from werkzeug.security import generate_password_hash
 from .config import Config
 from .extensions import csrf, db, limiter
 from .services.course_types import TYPE_ORDER, course_type_info
-from .services.scheduler import display_day, display_parity
+from .services.scheduler import display_day, display_parity, to_jalali
 
 
 class MemoryOnlyRequest(Request):
@@ -54,6 +54,7 @@ def create_app(config_object=None):
         course_type_order=TYPE_ORDER,
         display_parity=display_parity,
         display_day=display_day,
+        jalali=to_jalali,
     )
     app.register_blueprint(student_bp)
     app.register_blueprint(admin_bp, url_prefix="/admin")
@@ -66,8 +67,21 @@ _ADDITIVE_COLUMNS = {
     "offerings": {"gender": "VARCHAR(10)"},
     "sessions": {"kind": "VARCHAR(10)", "location": "VARCHAR(300)"},
     "exams": {"exam_type": "VARCHAR(20) DEFAULT 'پایان‌ترم'"},
-    "students": {"current_term": "INTEGER", "passed_units": "INTEGER"},
+    "students": {
+        "current_term": "INTEGER",
+        "passed_units": "INTEGER",
+        "chart_id": "INTEGER",
+        "is_guest": "BOOLEAN NOT NULL DEFAULT 0",
+        "created_at": "DATETIME",
+    },
 }
+
+# Catalog tables that became per-chart (chart_id in the primary key). They only
+# hold what the admin uploads, so an old database is rebuilt and re-uploaded.
+_CATALOG_TABLES = (
+    "exams", "sessions", "pre_registered", "offerings", "dependencies",
+    "course_conditions", "course_equivalents", "course_alternatives", "courses",
+)
 
 
 def _add_missing_columns_for_existing_databases(app):
@@ -75,6 +89,18 @@ def _add_missing_columns_for_existing_databases(app):
     with app.app_context():
         inspector = inspect(db.engine)
         tables = set(inspector.get_table_names())
+        if "courses" in tables and "chart_id" not in {
+            column["name"] for column in inspector.get_columns("courses")
+        }:
+            app.logger.warning(
+                "Old catalog tables found: rebuilding them for per-chart catalogs; "
+                "re-upload the term Excel files in the admin panel."
+            )
+            with db.engine.begin() as connection:
+                for name in _CATALOG_TABLES:
+                    connection.execute(text(f"DROP TABLE IF EXISTS {name}"))
+            inspector = inspect(db.engine)
+            tables = set(inspector.get_table_names())
         for table, columns in _ADDITIVE_COLUMNS.items():
             if table not in tables:
                 continue

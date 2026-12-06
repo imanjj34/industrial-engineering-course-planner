@@ -1,6 +1,7 @@
-// Planner: tabs, live weekly timeline and live conflict detection.
-// The conflict rules mirror app/services/scheduler.py (same day, weeks that
-// overlap, intervals that really overlap; exams on the same date).
+// Planner: live weekly timeline, live conflict + exam tables, group menus,
+// removing a course from the schedule and hiding groups that clash.
+// The conflict rules mirror app/services/scheduler.py: same day, weeks that
+// overlap and intervals that really overlap; exams on the same date.
 (() => {
   const dataEl = document.getElementById("planner-data");
   if (!dataEl) return;
@@ -25,12 +26,20 @@
   const $ = (id) => document.getElementById(id);
 
   // ---------- state ----------
+  const radios = () => [...form.querySelectorAll(".offering-radio")];
   function selectedOfferings() {
     const chosen = [];
-    form.querySelectorAll(".offering-radio:checked").forEach((radio) => {
-      if (radio.value && offerings[radio.value]) chosen.push(offerings[radio.value]);
+    radios().forEach((radio) => {
+      if (radio.checked && radio.value && offerings[radio.value]) chosen.push(offerings[radio.value]);
     });
     return chosen;
+  }
+
+  function removeCourse(courseCode) {
+    const none = form.querySelector(`.offering-radio[name="offering_${courseCode}"][value=""]`);
+    if (!none) return;
+    none.checked = true;
+    none.dispatchEvent(new Event("change", { bubbles: true }));
   }
 
   // ---------- conflicts ----------
@@ -38,6 +47,27 @@
     const start = Math.max(startA, startB);
     const end = Math.min(endA, endB);
     return start < end ? [start, end] : null;
+  }
+
+  // every clash between two offerings (class sessions and exams)
+  function clashes(a, b) {
+    const result = { classes: [], exams: [] };
+    a.sessions.forEach((sa, ia) => {
+      b.sessions.forEach((sb, ib) => {
+        if (dayKey(sa.day) !== dayKey(sb.day)) return;
+        if (sa.parity && sb.parity && sa.parity !== sb.parity) return;
+        const hit = overlap(toMinutes(sa.start), toMinutes(sa.end), toMinutes(sb.start), toMinutes(sb.end));
+        if (hit) result.classes.push({ day: sa.day, start: hit[0], end: hit[1], ia, ib });
+      });
+    });
+    a.exams.forEach((ea, ia) => {
+      b.exams.forEach((eb, ib) => {
+        if (ea.date !== eb.date) return;
+        const hit = overlap(toMinutes(ea.start), toMinutes(ea.end), toMinutes(eb.start), toMinutes(eb.end));
+        if (hit) result.exams.push({ date: ea.date_fa, start: hit[0], end: hit[1], ia, ib });
+      });
+    });
+    return result;
   }
 
   function findConflicts(chosen) {
@@ -49,31 +79,28 @@
       for (let j = i + 1; j < chosen.length; j += 1) {
         const a = chosen[i];
         const b = chosen[j];
-        a.sessions.forEach((sa, ia) => {
-          b.sessions.forEach((sb, ib) => {
-            if (dayKey(sa.day) !== dayKey(sb.day)) return;
-            if (sa.parity && sb.parity && sa.parity !== sb.parity) return;
-            const hit = overlap(toMinutes(sa.start), toMinutes(sa.end), toMinutes(sb.start), toMinutes(sb.end));
-            if (!hit) return;
-            classes.push({ a, b, day: sa.day, start: hit[0], end: hit[1] });
-            badSessions.add(`${a.id}|${ia}`);
-            badSessions.add(`${b.id}|${ib}`);
-          });
+        const found = clashes(a, b);
+        found.classes.forEach((c) => {
+          classes.push({ a, b, ...c });
+          badSessions.add(`${a.id}|${c.ia}`);
+          badSessions.add(`${b.id}|${c.ib}`);
         });
-        a.exams.forEach((ea, ia) => {
-          b.exams.forEach((eb, ib) => {
-            if (ea.date !== eb.date) return;
-            const hit = overlap(toMinutes(ea.start), toMinutes(ea.end), toMinutes(eb.start), toMinutes(eb.end));
-            if (!hit) return;
-            exams.push({ a, b, date: ea.date_fa, start: hit[0], end: hit[1] });
-            badExams.add(`${a.id}|${ia}`);
-            badExams.add(`${b.id}|${ib}`);
-          });
+        found.exams.forEach((c) => {
+          exams.push({ a, b, ...c });
+          badExams.add(`${a.id}|${c.ia}`);
+          badExams.add(`${b.id}|${c.ib}`);
         });
       }
     }
     return { classes, exams, badSessions, badExams };
   }
+
+  const clashesWith = (offering, chosen) =>
+    chosen.some((other) => {
+      if (other.course_code === offering.course_code) return false;
+      const found = clashes(offering, other);
+      return found.classes.length > 0 || found.exams.length > 0;
+    });
 
   // ---------- timeline ----------
   const axis = (() => {
@@ -94,6 +121,18 @@
     return { from, to, hours: (to - from) / 60 };
   })();
 
+  function removeButton(offering) {
+    const button = el("button", "tl-remove", "×");
+    button.type = "button";
+    button.title = `حذف ${offering.course_name} از برنامه`;
+    button.setAttribute("aria-label", `حذف ${offering.course_name} از برنامه`);
+    button.addEventListener("click", (event) => {
+      event.stopPropagation();
+      removeCourse(offering.course_code);
+    });
+    return button;
+  }
+
   function renderTimeline(chosen, conflicts) {
     const holder = $("timeline");
     holder.replaceChildren();
@@ -104,22 +143,15 @@
       offering.sessions.forEach((session, index) => {
         const key = dayKey(session.day);
         if (!rows.has(key)) rows.set(key, { label: session.day, items: [] });
-        rows.get(key).items.push({
-          offering,
-          session,
-          index,
-          start: toMinutes(session.start),
-          end: toMinutes(session.end),
-        });
+        rows.get(key).items.push({ offering, session, index, start: toMinutes(session.start), end: toMinutes(session.end) });
       });
     });
 
-    const hasSessions = [...rows.values()].some((row) => row.items.length);
     $("schedule-empty").classList.toggle("d-none", chosen.length > 0);
     $("no-time-note").textContent = withoutTime.length
       ? `زمان کلاس ثبت نشده: ${withoutTime.map((o) => `${o.course_name} (گروه ${o.group})`).join("، ")}`
       : "";
-    if (!chosen.length && !hasSessions) {
+    if (!chosen.length) {
       holder.classList.add("d-none");
       return;
     }
@@ -166,10 +198,10 @@
         const parity = item.session.parity ? ` (هفته ${item.session.parity})` : "";
         const title = `${bad ? "⚠ تداخل · " : ""}${item.offering.course_name} · گروه ${item.offering.group} · ${item.offering.instructor} · ${item.session.start} تا ${item.session.end}${parity}`;
         block.title = title;
-        block.setAttribute("aria-label", title);
         block.append(el("strong", "", `${bad ? "⚠ " : ""}${item.offering.course_name}`));
         block.append(document.createElement("br"));
         block.append(document.createTextNode(`گروه ${item.offering.group} · ${item.session.start} تا ${item.session.end}${parity}`));
+        block.append(removeButton(item.offering));
         track.append(block);
       });
       line.append(track);
@@ -178,27 +210,48 @@
     holder.append(table);
   }
 
+  function actionButton(label, offering) {
+    const button = el("button", "btn btn-outline-danger btn-sm py-0 px-2 me-1", label);
+    button.type = "button";
+    button.addEventListener("click", () => removeCourse(offering.course_code));
+    return button;
+  }
+
   function renderLists(chosen, conflicts) {
     const list = $("conflict-list");
     list.replaceChildren();
-    conflicts.classes.forEach((c) => {
-      list.append(el("li", "", `تداخل کلاس ${c.a.course_name} (گروه ${c.a.group}) و ${c.b.course_name} (گروه ${c.b.group})، ${c.day}، ${clock(c.start)} تا ${clock(c.end)}`));
-    });
-    conflicts.exams.forEach((c) => {
-      list.append(el("li", "", `تداخل امتحان ${c.a.course_name} (گروه ${c.a.group}) و ${c.b.course_name} (گروه ${c.b.group})، ${c.date}، ${clock(c.start)} تا ${clock(c.end)}`));
-    });
+    const addRow = (kind, c, when) => {
+      const item = el("li", "mb-1");
+      item.append(document.createTextNode(`تداخل ${kind} ${c.a.course_name} (گروه ${c.a.group}) و ${c.b.course_name} (گروه ${c.b.group})، ${when} `));
+      item.append(actionButton(`حذف ${c.a.course_name}`, c.a));
+      item.append(actionButton(`حذف ${c.b.course_name}`, c.b));
+      list.append(item);
+    };
+    conflicts.classes.forEach((c) => addRow("کلاس", c, `${c.day}، ${clock(c.start)} تا ${clock(c.end)}`));
+    conflicts.exams.forEach((c) => addRow("امتحان", c, `${c.date}، ${clock(c.start)} تا ${clock(c.end)}`));
     $("conflict-card").classList.toggle("d-none", !list.children.length);
 
-    const examList = $("exam-list");
-    examList.replaceChildren();
+    // exam table: sorted by date and time, clashing rows highlighted
+    const body = $("exam-body");
+    body.replaceChildren();
     const exams = [];
     chosen.forEach((offering) => offering.exams.forEach((exam, index) => exams.push({ offering, exam, index })));
     exams.sort((x, y) => x.exam.date.localeCompare(y.exam.date) || x.exam.start.localeCompare(y.exam.start));
     exams.forEach(({ offering, exam, index }) => {
       const bad = conflicts.badExams.has(`${offering.id}|${index}`);
-      const item = el("li", bad ? "text-danger fw-semibold" : "", `${bad ? "⚠ " : ""}${exam.date_fa} · ${exam.start} تا ${exam.end} · ${offering.course_name} (گروه ${offering.group})${exam.type ? ` · ${exam.type}` : ""}`);
-      examList.append(item);
+      const row = el("tr", bad ? "exam-conflict" : "");
+      [exam.date_fa, exam.weekday || "", `${exam.start} تا ${exam.end}`, offering.course_name, offering.group, exam.type || "—"].forEach(
+        (value) => row.append(el("td", "", value))
+      );
+      const status = el("td");
+      status.append(el("span", `badge ${bad ? "text-bg-danger" : "text-bg-success"}`, bad ? "⚠ تداخل" : "✓ بدون تداخل"));
+      row.append(status);
+      const action = el("td");
+      action.append(actionButton("حذف", offering));
+      row.append(action);
+      body.append(row);
     });
+    $("exam-table").classList.toggle("d-none", exams.length === 0);
     $("exam-empty").classList.toggle("d-none", exams.length > 0 || !chosen.length);
 
     const text = $("text-schedule");
@@ -212,7 +265,6 @@
   }
 
   // ---------- summary bar ----------
-  const initialSignature = JSON.stringify([...data.selected].sort());
   function renderSummary(chosen, conflicts) {
     const units = chosen.reduce((sum, o) => sum + o.units, 0);
     $("unit-count").textContent = units;
@@ -222,12 +274,71 @@
     const badge = $("conflict-badge");
     badge.textContent = total ? `${total} تداخل` : "بدون تداخل";
     badge.className = `badge ${total ? "text-bg-danger" : "text-bg-success"}`;
-    const tabBadge = $("tab-conflict-badge");
-    tabBadge.textContent = total;
-    tabBadge.classList.toggle("d-none", !total);
     const signature = JSON.stringify(chosen.map((o) => String(o.id)).sort());
     const saved = JSON.stringify(data.selected.map(String).sort());
     $("unsaved-badge").classList.toggle("d-none", signature === saved);
+  }
+
+  // ---------- group menus ----------
+  function describe(offering) {
+    const when = offering.sessions.length
+      ? offering.sessions.map((s) => `${s.day} ${s.start} تا ${s.end}${s.parity ? ` (${s.parity})` : ""}`).join("، ")
+      : "زمان کلاس ثبت نشده";
+    return { title: `گروه ${offering.group} · ${offering.instructor}`, when };
+  }
+
+  function renderMenus() {
+    document.querySelectorAll(".planner-course-col").forEach((col) => {
+      const summary = col.querySelector(".menu-summary");
+      const checked = col.querySelector(".offering-radio:checked");
+      summary.replaceChildren();
+      if (checked && checked.value && offerings[checked.value]) {
+        const info = describe(offerings[checked.value]);
+        summary.append(el("strong", "", info.title.split(" · ")[0]), document.createTextNode(` · ${offerings[checked.value].instructor}`));
+        summary.append(el("span", "d-block small text-secondary", info.when));
+      } else {
+        summary.append(document.createTextNode("انتخاب گروه و استاد…"));
+      }
+    });
+  }
+
+  // ---------- filters ----------
+  const instructorFilter = $("instructor-filter");
+  const hideConflicts = $("hide-conflicts");
+  const onlyPriority = $("only-priority");
+
+  function applyFilters(chosen) {
+    let hiddenGroups = 0;
+    document.querySelectorAll(".planner-course-col").forEach((col) => {
+      const choices = [...col.querySelectorAll(".offering-choice[data-offering]")];
+      let visible = 0;
+      choices.forEach((choice) => {
+        const radio = choice.querySelector(".offering-radio");
+        let hide = false;
+        if (!radio.checked) {
+          if (instructorFilter && instructorFilter.value && choice.dataset.instructor !== instructorFilter.value) hide = true;
+          if (!hide && hideConflicts && hideConflicts.checked && clashesWith(offerings[choice.dataset.offering], chosen)) {
+            hide = true;
+            hiddenGroups += 1;
+          }
+        }
+        choice.hidden = hide;
+        if (!hide) visible += 1;
+      });
+      const hasChoice = col.querySelector(".offering-radio:checked")?.value;
+      const emptyCourse = !hasChoice && visible === 0 && (hideConflicts?.checked || instructorFilter?.value);
+      const priorityHidden = onlyPriority && onlyPriority.checked && col.dataset.priority === "0";
+      col.classList.toggle("d-none", Boolean(emptyCourse || priorityHidden));
+    });
+    document.querySelectorAll(".other-courses-heading").forEach((heading) => {
+      heading.classList.toggle("d-none", Boolean(onlyPriority && onlyPriority.checked));
+    });
+    const note = $("hidden-count");
+    if (note) {
+      note.textContent = hideConflicts && hideConflicts.checked
+        ? (hiddenGroups ? `${hiddenGroups} گروه با تداخل پنهان شد.` : "گروه متداخلی وجود ندارد.")
+        : "";
+    }
   }
 
   function refresh() {
@@ -236,61 +347,19 @@
     renderSummary(chosen, conflicts);
     renderTimeline(chosen, conflicts);
     renderLists(chosen, conflicts);
+    renderMenus();
+    applyFilters(chosen);
   }
 
-  // ---------- filters ----------
-  const instructorFilter = $("instructor-filter");
-  function applyInstructorFilter() {
-    document.querySelectorAll(".offering-choice").forEach((choice) => {
-      const radio = choice.querySelector(".offering-radio");
-      choice.hidden = Boolean(instructorFilter.value) &&
-        choice.dataset.instructor !== instructorFilter.value && !radio.checked;
-    });
-  }
-  if (instructorFilter) {
-    instructorFilter.addEventListener("change", applyInstructorFilter);
-    applyInstructorFilter();
-  }
-  const onlyPriority = $("only-priority");
-  if (onlyPriority) {
-    onlyPriority.addEventListener("change", () => {
-      document.querySelectorAll('.planner-course-col[data-priority="0"]').forEach((col) => {
-        col.classList.toggle("d-none", onlyPriority.checked);
-      });
-      document.querySelectorAll(".other-courses-heading").forEach((heading) => {
-        heading.classList.toggle("d-none", onlyPriority.checked);
-      });
-    });
-  }
-
-  // ---------- tabs ----------
-  const tabs = [...document.querySelectorAll("#planner-tabs [data-tab]")];
-  function showTab(name, updateHash = true) {
-    tabs.forEach((tab) => {
-      const active = tab.dataset.tab === name;
-      tab.classList.toggle("active", active);
-      tab.setAttribute("aria-selected", String(active));
-      tab.tabIndex = active ? 0 : -1;
-      $(`panel-${tab.dataset.tab}`).classList.toggle("d-none", !active);
-    });
-    if (updateHash) history.replaceState(null, "", name === "schedule" ? "#schedule" : location.pathname + location.search);
-  }
-  tabs.forEach((tab, index) => {
-    tab.addEventListener("click", () => showTab(tab.dataset.tab));
-    tab.addEventListener("keydown", (event) => {
-      if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
-      const next = tabs[(index + 1) % tabs.length];
-      next.focus();
-      showTab(next.dataset.tab);
-    });
-  });
-  form.addEventListener("submit", () => {
-    form.action = location.pathname + location.search + location.hash;
+  [instructorFilter, hideConflicts, onlyPriority].forEach((control) => {
+    if (control) control.addEventListener("change", () => applyFilters(selectedOfferings()));
   });
   form.addEventListener("change", (event) => {
-    if (event.target.classList.contains("offering-radio")) refresh();
+    if (!event.target.classList.contains("offering-radio")) return;
+    const menu = event.target.closest("details");
+    if (menu) menu.open = false;
+    refresh();
   });
 
-  showTab(location.hash === "#schedule" ? "schedule" : "select", false);
   refresh();
 })();

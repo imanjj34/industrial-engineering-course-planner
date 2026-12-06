@@ -186,7 +186,148 @@ def test_generated_sample_workbook_uploads_successfully(admin_app, tmp_path):
         )
 
     assert response.status_code == 200
-    assert "ورود اطلاعات انجام شد".encode() in response.data
+    assert "بارگذاری شد".encode() in response.data
     with admin_app.app_context():
         assert Course.query.count() == 15
         assert Offering.query.count() == 8
+
+
+# ---- charts per entry year, guest switch, Markdown help ----
+
+def _upload(client, path, **fields):
+    with path.open("rb") as source:
+        return client.post(
+            "/admin/",
+            data={"csrf_token": csrf_token(client, "/admin/"), "workbook": (source, "t.xlsx"), **fields},
+            content_type="multipart/form-data",
+            follow_redirects=True,
+        )
+
+
+def test_each_chart_has_its_own_workbook_and_replacing_one_keeps_the_other(admin_app, tmp_path):
+    from app.models import Chart
+
+    sample = generate_sample_excel(tmp_path / "term.xlsx")
+    client = admin_app.test_client()
+    login(client)
+    _upload(client, sample, chart_id="new", entry_prefix="403", title="ورودی ۱۴۰۳")
+    _upload(client, sample, chart_id="new", entry_prefix="404", title="ورودی ۱۴۰۴")
+    with admin_app.app_context():
+        charts = {c.entry_prefix: c.id for c in Chart.query.all()}
+        assert set(charts) == {"403", "404"}
+        assert Course.query.filter_by(chart_id=charts["403"]).count() == 15
+        assert Course.query.filter_by(chart_id=charts["404"]).count() == 15
+        victim = Course.query.filter_by(chart_id=charts["404"]).first()
+        db.session.delete(victim)                      # a marker only chart 404 has
+        db.session.commit()
+        assert Course.query.filter_by(chart_id=charts["404"]).count() == 14
+    # re-uploading chart 403 replaces only that chart
+    _upload(client, sample, chart_id=str(charts["403"]))
+    with admin_app.app_context():
+        assert Course.query.filter_by(chart_id=charts["403"]).count() == 15
+        assert Offering.query.filter_by(chart_id=charts["403"]).count() == 8
+        assert Course.query.filter_by(chart_id=charts["404"]).count() == 14   # untouched
+
+
+def test_prefix_must_be_three_digits_and_unique(admin_app, tmp_path):
+    sample = generate_sample_excel(tmp_path / "term.xlsx")
+    client = admin_app.test_client()
+    login(client)
+    bad = _upload(client, sample, chart_id="new", entry_prefix="40")
+    assert "سه رقم".encode() in bad.data
+    _upload(client, sample, chart_id="new", entry_prefix="403", title="الف")
+    clash = _upload(client, sample, chart_id="new", entry_prefix="403", title="ب")
+    assert "قبلاً چارت دیگری".encode() in clash.data
+    from app.models import Chart
+
+    with admin_app.app_context():
+        assert Chart.query.count() == 1
+
+
+def test_a_failed_upload_does_not_leave_an_empty_chart(admin_app, tmp_path):
+    from openpyxl import Workbook
+
+    from app.models import Chart
+
+    path = tmp_path / "broken.xlsx"
+    Workbook().save(path)                      # no required sheets
+    client = admin_app.test_client()
+    login(client)
+    response = _upload(client, path, chart_id="new", entry_prefix="405", title="خراب")
+    assert "شیت".encode() in response.data
+    with admin_app.app_context():
+        assert Chart.query.count() == 0
+
+
+def test_deleting_a_chart_removes_its_catalog_and_unlinks_students(admin_app, tmp_path):
+    from app.models import Chart, Student
+
+    sample = generate_sample_excel(tmp_path / "term.xlsx")
+    client = admin_app.test_client()
+    login(client)
+    _upload(client, sample, chart_id="new", entry_prefix="403", title="ورودی ۱۴۰۳")
+    with admin_app.app_context():
+        chart = Chart.query.one()
+        db.session.add(Student(student_code="40343363", chart_id=chart.id))
+        db.session.commit()
+        chart_id = chart.id
+    client.post(f"/admin/charts/{chart_id}/delete",
+                data={"csrf_token": csrf_token(client, "/admin/")})
+    with admin_app.app_context():
+        assert Chart.query.count() == 0 and Course.query.count() == 0 and Offering.query.count() == 0
+        assert db.session.get(Student, "40343363").chart_id is None
+
+
+def test_guest_mode_switch_in_the_admin_panel(admin_app):
+    from app.services.charts import guest_mode_enabled
+
+    client = admin_app.test_client()
+    login(client)
+    with admin_app.app_context():
+        assert guest_mode_enabled() is False
+    client.post("/admin/settings", data={"csrf_token": csrf_token(client, "/admin/settings"), "guest_mode": "on"})
+    with admin_app.app_context():
+        assert guest_mode_enabled() is True
+    client.post("/admin/settings", data={"csrf_token": csrf_token(client, "/admin/settings")})
+    with admin_app.app_context():
+        assert guest_mode_enabled() is False
+
+
+def test_admin_pages_require_login(admin_app):
+    client = admin_app.test_client()
+    for url in ("/admin/settings", "/admin/help"):
+        assert client.get(url).status_code == 302
+
+
+def test_help_markdown_is_edited_in_admin_and_shown_to_students_without_raw_html(admin_app):
+    client = admin_app.test_client()
+    login(client)
+    default_page = admin_app.test_client().get("/help")
+    assert default_page.status_code == 200 and "راهنمای دریافت اطلاعات از گلستان".encode() in default_page.data
+
+    text = "# عنوان من\n\n1. مرحلهٔ **اول**\n\n<script>alert(1)</script>\n\n![شکل](/static/help/a.png)\n"
+    client.post("/admin/help", data={"csrf_token": csrf_token(client, "/admin/help"),
+                                      "markdown": text, "action": "save"})
+    page = admin_app.test_client().get("/help").get_data(as_text=True)
+    assert "<h1>عنوان من</h1>" in page and "<strong>اول</strong>" in page
+    assert "<script>alert(1)</script>" not in page and "&lt;script&gt;" in page
+    assert '<img src="/static/help/a.png"' in page
+
+
+def test_help_markdown_can_be_uploaded_previewed_and_reset(admin_app):
+    client = admin_app.test_client()
+    login(client)
+    token = csrf_token(client, "/admin/help")
+    client.post("/admin/help", data={"csrf_token": token, "action": "save",
+                                      "markdown_file": (BytesIO("# از فایل".encode("utf-8")), "g.md")},
+                content_type="multipart/form-data")
+    assert "<h1>از فایل</h1>" in admin_app.test_client().get("/help").get_data(as_text=True)
+    preview = client.post("/admin/help", data={"csrf_token": token, "action": "preview", "markdown": "## فقط پیش‌نمایش"})
+    assert "<h2>فقط پیش‌نمایش</h2>" in preview.get_data(as_text=True)
+    assert "فقط پیش‌نمایش" not in admin_app.test_client().get("/help").get_data(as_text=True)
+    wrong = client.post("/admin/help", data={"csrf_token": token, "action": "save",
+                                              "markdown_file": (BytesIO(b"x"), "g.exe")},
+                        content_type="multipart/form-data")
+    assert "فقط فایل".encode() in wrong.data
+    client.post("/admin/help", data={"csrf_token": token, "action": "reset"})
+    assert "از فایل" not in admin_app.test_client().get("/help").get_data(as_text=True)

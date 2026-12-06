@@ -17,7 +17,27 @@ from sqlalchemy import func
 from werkzeug.security import check_password_hash
 
 from ...extensions import db, limiter
-from ...models import Course, Offering
+from ...models import (
+    Chart,
+    Course,
+    Offering,
+    PreRegistered,
+    Student,
+)
+from ...services.charts import (
+    GUEST_MODE_KEY,
+    HELP_KEY,
+    get_setting,
+    guest_mode_enabled,
+    normalize_prefix,
+    set_setting,
+)
+from ...services.help import (
+    MAX_HELP_BYTES,
+    current_help_markdown,
+    default_help_markdown,
+    render_markdown,
+)
 from ...services.excel_import import ExcelImportError, import_courses_workbook
 from . import admin_bp
 
@@ -70,27 +90,165 @@ def logout():
 def upload():
     errors = []
     if request.method == "POST":
-        workbook = request.files.get("workbook")
-        if workbook is None or not workbook.filename:
-            errors.append({"sheet": "—", "row": "—", "message": "انتخاب فایل الزامی است."})
-        elif Path(workbook.filename).suffix.casefold() != ".xlsx":
-            errors.append(
-                {"sheet": "—", "row": "—", "message": "فقط فایل با پسوند ‎.xlsx پذیرفته می‌شود."}
-            )
-        else:
-            try:
-                imported = import_courses_workbook(workbook.stream)
-            except ExcelImportError as exc:
-                errors = [_format_error(error) for error in exc.errors]
-            else:
-                flash(
-                    "ورود اطلاعات انجام شد: "
-                    f"{imported['courses']} درس، {imported['offerings']} گروه.",
-                    "success",
-                )
-                return redirect(url_for("admin.upload"))
+        errors = _handle_upload()
+        if not errors:
+            return redirect(url_for("admin.upload"))
+    return render_template("admin/upload.html", errors=errors, charts=_chart_rows())
 
-    return render_template("admin/upload.html", errors=errors)
+
+def _chart_rows():
+    rows = []
+    for chart in Chart.query.order_by(Chart.title).all():
+        rows.append(
+            {
+                "chart": chart,
+                "courses": Course.query.filter_by(chart_id=chart.id).count(),
+                "groups": Offering.query.filter_by(chart_id=chart.id).count(),
+                "students": Student.query.filter_by(chart_id=chart.id).count(),
+            }
+        )
+    return rows
+
+
+def _error(message):
+    return {"sheet": "—", "row": "—", "message": message}
+
+
+def _handle_upload():
+    workbook = request.files.get("workbook")
+    if workbook is None or not workbook.filename:
+        return [_error("انتخاب فایل الزامی است.")]
+    if Path(workbook.filename).suffix.casefold() != ".xlsx":
+        return [_error("فقط فایل با پسوند ‎.xlsx پذیرفته می‌شود.")]
+
+    raw_chart = request.form.get("chart_id", "new")
+    title = (request.form.get("title") or "").strip()
+    raw_prefix = (request.form.get("entry_prefix") or "").strip()
+    prefix = normalize_prefix(raw_prefix) if raw_prefix else None
+    if raw_prefix and prefix is None:
+        return [_error("سه رقم اول کد دانشجویی باید دقیقاً سه رقم باشد (مثل 403).")]
+
+    if raw_chart.isdecimal() and db.session.get(Chart, int(raw_chart)) is not None:
+        chart = db.session.get(Chart, int(raw_chart))
+        created = False
+    else:
+        chart = Chart(title=title or (f"ورودی {prefix}" if prefix else "چارت جدید"))
+        created = True
+    if title and not created:
+        chart.title = title
+    if raw_prefix or created:
+        clash = Chart.query.filter(Chart.entry_prefix == prefix) if prefix else None
+        if clash is not None and any(item.id != chart.id for item in clash):
+            return [_error(f"برای پیشوند {prefix} قبلاً چارت دیگری ثبت شده است.")]
+        chart.entry_prefix = prefix
+    if created:
+        db.session.add(chart)
+    db.session.flush()
+
+    try:
+        imported = import_courses_workbook(workbook.stream, chart_id=chart.id)
+    except ExcelImportError as exc:
+        db.session.rollback()
+        return [_format_error(error) for error in exc.errors]
+    flash(
+        f"چارت «{chart.title}»: {imported['courses']} درس و {imported['offerings']} گروه بارگذاری شد.",
+        "success",
+    )
+    for warning in imported.get("warnings", ()):
+        flash(warning, "warning")
+    return []
+
+
+@admin_bp.post("/charts/<int:chart_id>/delete")
+@admin_required
+def delete_chart(chart_id):
+    chart = db.session.get(Chart, chart_id)
+    if chart is None:
+        abort(404)
+    from ...models import (
+        CourseAlternative,
+        CourseCondition,
+        CourseEquivalent,
+        Dependency,
+        Exam,
+        Session,
+    )
+
+    offering_ids = [
+        item for (item,) in db.session.query(Offering.id).filter_by(chart_id=chart_id)
+    ]
+    if offering_ids:
+        for model in (Exam, Session):
+            db.session.query(model).filter(model.offering_id.in_(offering_ids)).delete(
+                synchronize_session=False
+            )
+        db.session.query(PreRegistered).filter(
+            PreRegistered.offering_id.in_(offering_ids)
+        ).delete(synchronize_session=False)
+    for model in (Offering, Dependency, CourseCondition, CourseEquivalent,
+                  CourseAlternative, Course):
+        db.session.query(model).filter_by(chart_id=chart_id).delete(
+            synchronize_session=False
+        )
+    Student.query.filter_by(chart_id=chart_id).update({"chart_id": None})
+    title = chart.title
+    db.session.delete(chart)
+    db.session.commit()
+    flash(f"چارت «{title}» حذف شد.", "success")
+    return redirect(url_for("admin.upload"))
+
+
+@admin_bp.route("/settings", methods=("GET", "POST"))
+@admin_required
+def settings():
+    if request.method == "POST":
+        enabled = request.form.get("guest_mode") == "on"
+        set_setting(GUEST_MODE_KEY, "1" if enabled else "0")
+        flash("ورود مهمان " + ("روشن شد." if enabled else "خاموش شد."), "success")
+        return redirect(url_for("admin.settings"))
+    guests = Student.query.filter_by(is_guest=True).count()
+    return render_template(
+        "admin/settings.html", guest_mode=guest_mode_enabled(), guest_count=guests
+    )
+
+
+@admin_bp.route("/help", methods=("GET", "POST"))
+@admin_required
+def help_editor():
+    text = current_help_markdown()
+    if request.method == "POST":
+        action = request.form.get("action", "save")
+        if action == "reset":
+            set_setting(HELP_KEY, "")
+            flash("متن راهنما به نسخهٔ پیش‌فرض برگشت.", "success")
+            return redirect(url_for("admin.help_editor"))
+        upload_file = request.files.get("markdown_file")
+        if upload_file is not None and upload_file.filename:
+            if Path(upload_file.filename).suffix.casefold() not in {".md", ".markdown", ".txt"}:
+                flash("فقط فایل ‎.md پذیرفته می‌شود.", "danger")
+                return render_template("admin/help.html", text=text, preview=render_markdown(text))
+            raw = upload_file.stream.read(MAX_HELP_BYTES + 1)
+            try:
+                text = raw.decode("utf-8-sig")
+            except UnicodeDecodeError:
+                flash("فایل باید با رمزگذاری UTF-8 ذخیره شده باشد.", "danger")
+                return render_template("admin/help.html", text=current_help_markdown(),
+                                       preview=render_markdown(current_help_markdown()))
+            if len(raw) > MAX_HELP_BYTES:
+                flash("حجم فایل راهنما نباید از ۲۰۰ کیلوبایت بیشتر باشد.", "danger")
+                return render_template("admin/help.html", text=current_help_markdown(),
+                                       preview=render_markdown(current_help_markdown()))
+        else:
+            text = request.form.get("markdown", "")
+            if len(text.encode("utf-8")) > MAX_HELP_BYTES:
+                flash("حجم متن راهنما نباید از ۲۰۰ کیلوبایت بیشتر باشد.", "danger")
+                return render_template("admin/help.html", text=text, preview=render_markdown(text))
+        if action == "preview":
+            return render_template("admin/help.html", text=text, preview=render_markdown(text))
+        set_setting(HELP_KEY, text)
+        flash("متن راهنما ذخیره شد.", "success")
+        return redirect(url_for("admin.help_editor"))
+    return render_template("admin/help.html", text=text, preview=render_markdown(text))
 
 
 @admin_bp.get("/sample.xlsx")
@@ -118,6 +276,9 @@ def stats():
         course_count=Course.query.count(),
         group_count=Offering.query.count(),
         instructor_count=instructor_count,
+        charts=_chart_rows(),
+        student_count=Student.query.filter_by(is_guest=False).count(),
+        guest_count=Student.query.filter_by(is_guest=True).count(),
     )
 
 

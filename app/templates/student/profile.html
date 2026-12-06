@@ -2,19 +2,124 @@
 {% import "student/_types.html" as types with context %}
 {% block title %}اطلاعات تحصیلی{% endblock %}
 {% block content %}
-<div class="row justify-content-center">
-  <div class="col-12 col-lg-10">
+<div class="row g-4">
+  <div class="col-12 col-lg-9 order-2 order-lg-1">
+    <h1 class="h4 mb-1">اطلاعات تحصیلی</h1>
+    <p class="text-secondary mb-3">
+      {% if session.get('guest') %}ورود مهمان{% else %}کد دانشجویی: {{ session.get('student_code') }}{% endif %}
+    </p>
+
+    <section class="card border-0 mb-3" aria-labelledby="chart-title">
+      <div class="card-body p-4">
+        <h2 class="h5" id="chart-title">چارت درسی (ورودی)</h2>
+        {% if not charts %}
+        <div class="alert alert-warning mb-0">هنوز هیچ چارتی توسط مدیر بارگذاری نشده است.</div>
+        {% elif charts|length == 1 and chart %}
+        <p class="mb-0">{{ chart.title }}</p>
+        {% else %}
+        {% if not chart %}<div class="alert alert-warning">چارت شما مشخص نیست؛ لطفاً ورودی خود را انتخاب کنید.</div>{% endif %}
+        <form class="row g-2 align-items-end" method="post" action="{{ url_for('student.choose_chart') }}">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <div class="col-12 col-sm-8 col-md-6">
+            <label class="form-label" for="chart_id">انتخاب چارت</label>
+            <select class="form-select" id="chart_id" name="chart_id" required>
+              {% if not chart %}<option value="" selected disabled>انتخاب کنید…</option>{% endif %}
+              {% for item in charts %}
+              <option value="{{ item.id }}" {% if chart and chart.id == item.id %}selected{% endif %}>{{ item.title }}{% if item.entry_prefix %} ({{ item.entry_prefix }}…){% endif %}</option>
+              {% endfor %}
+            </select>
+          </div>
+          <div class="col-auto"><button class="btn btn-outline-primary" type="submit">تأیید چارت</button></div>
+        </form>
+        {% if auto_chart and chart and auto_chart.id == chart.id %}
+        <p class="small text-secondary mt-2 mb-0">این چارت از روی سه رقم اول کد دانشجویی تشخیص داده شد.</p>
+        {% endif %}
+        <p class="small text-secondary mt-2 mb-0">با تغییر چارت، انتخاب‌ها و پیش‌نویس‌های قبلی پاک می‌شود.</p>
+        {% endif %}
+      </div>
+    </section>
+
     <div class="alert alert-light border small" role="note">
       می‌خواهید اطلاعات را از PDF گلستان وارد کنید؟ به صفحهٔ
-      <a href="{{ url_for('student.data_entry') }}">ورود اطلاعات</a> بروید.
+      <a href="{{ url_for('student.data_entry') }}">ورود اطلاعات</a> بروید
+      (<a href="{{ url_for('student.help_page') }}">راهنمای دریافت از گلستان</a>).
     </div>
     {{ types.legend() }}
-    <form method="post" action="{{ url_for('student.save_profile') }}">
+
+    <form method="post" id="profile-form" action="{{ url_for('student.save_profile') }}">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+
       <section class="card border-0 mb-4">
         <div class="card-body p-4">
-          <h1 class="h4 mb-1">اطلاعات تحصیلی</h1>
-          <p class="text-secondary mb-4">کد دانشجویی: {{ session.get('student_code') }}</p>
+          <div class="d-flex flex-column flex-sm-row justify-content-between gap-3 mb-3">
+            <div>
+              <h2 class="h5 mb-1">دروس گذرانده</h2>
+              <p class="text-secondary mb-0">درس‌ها را با جستجو پیدا کنید یا همهٔ درس‌های یک گروه را یکجا انتخاب کنید. جمع واحدها در کادر کناری زنده نمایش داده می‌شود.</p>
+            </div>
+            <div class="w-100 w-sm-auto" style="max-width: 24rem">
+              <label class="visually-hidden" for="course-search">جستجوی درس</label>
+              <input class="form-control" id="course-search" type="search" placeholder="جستجوی نام یا کد درس">
+            </div>
+          </div>
+          {% if grouped_courses %}
+          <div class="btn-group mb-3" role="group" aria-label="نحوهٔ نمایش دروس">
+            <input type="radio" class="btn-check" name="passed_view" id="view-term" value="term" autocomplete="off" checked>
+            <label class="btn btn-outline-primary btn-sm" for="view-term">بر اساس ترم پیشنهادی</label>
+            <input type="radio" class="btn-check" name="passed_view" id="view-type" value="type" autocomplete="off">
+            <label class="btn btn-outline-primary btn-sm" for="view-type">بر اساس نوع درس</label>
+          </div>
+
+          <div id="panel-term" data-panel="term">
+            {% for term_number, courses in grouped_courses.items() %}
+            <fieldset class="border rounded-3 p-3 mb-3 course-group">
+              <div class="d-flex align-items-center justify-content-between gap-3 mb-2">
+                <legend class="fs-6 fw-semibold mb-0">
+                  {% if term_number is none %}ترم نامشخص{% else %}ترم {{ term_number }}{% endif %}
+                </legend>
+                <span class="small text-secondary text-nowrap group-units" data-total="{{ courses|sum(attribute='total_units') }}"></span>
+                <label class="form-check mb-0 text-nowrap">
+                  <input class="form-check-input group-select-all" type="checkbox">
+                  <span class="form-check-label small">انتخاب همه</span>
+                </label>
+              </div>
+              <div class="row g-2">
+                {% for course in courses %}{{ types.course_option(course, course.code in passed_codes, false) }}{% endfor %}
+              </div>
+            </fieldset>
+            {% endfor %}
+          </div>
+
+          <div id="panel-type" data-panel="type" class="d-none">
+            {% for type_name, courses in type_groups.items() %}
+            {% set info = course_type_info(type_name) %}
+            <fieldset class="border rounded-3 p-3 mb-3 course-group">
+              <div class="d-flex align-items-center justify-content-between gap-3 mb-2">
+                <legend class="fs-6 fw-semibold mb-0">
+                  <span class="badge type-badge type-{{ info.css }}">{{ info.label }}</span>
+                  <span class="small text-secondary fw-normal">{{ info.hint }}</span>
+                </legend>
+                <span class="small text-secondary text-nowrap group-units" data-total="{{ courses|sum(attribute='total_units') }}"></span>
+                <label class="form-check mb-0 text-nowrap">
+                  <input class="form-check-input group-select-all" type="checkbox">
+                  <span class="form-check-label small">انتخاب همه</span>
+                </label>
+              </div>
+              <div class="row g-2">
+                {% for course in courses %}{{ types.course_option(course, course.code in passed_codes, true) }}{% endfor %}
+              </div>
+            </fieldset>
+            {% endfor %}
+          </div>
+          <p class="text-secondary small d-none" id="no-search-results">درسی با این عبارت پیدا نشد.</p>
+          {% else %}
+            <div class="alert alert-secondary mb-0">برای نمایش دروس، ابتدا چارت درسی را انتخاب کنید یا از مدیر بخواهید فایل چارت را بارگذاری کند.</div>
+          {% endif %}
+        </div>
+      </section>
+
+      <section class="card border-0 mb-4">
+        <div class="card-body p-4">
+          <h2 class="h5 mb-3">اطلاعات تحصیلی (معدل)</h2>
           <fieldset class="mb-4">
             <legend class="fs-6 fw-semibold">آیا ترمی را به پایان رسانده‌اید؟</legend>
             <div class="d-flex flex-column flex-sm-row gap-3">
@@ -43,76 +148,47 @@
           </div>
         </div>
       </section>
-
-      <section class="card border-0 mb-4">
-        <div class="card-body p-4">
-          <div class="d-flex flex-column flex-sm-row justify-content-between gap-3 mb-3">
-            <div>
-              <h2 class="h5 mb-1">دروس گذرانده</h2>
-              <p class="text-secondary mb-0">درس‌ها را با جستجو پیدا کنید یا همهٔ درس‌های یک گروه را یکجا انتخاب کنید.</p>
-            </div>
-            <div class="w-100 w-sm-auto" style="max-width: 24rem">
-              <label class="visually-hidden" for="course-search">جستجوی درس</label>
-              <input class="form-control" id="course-search" type="search" placeholder="جستجوی نام یا کد درس">
-            </div>
-          </div>
-          {% if grouped_courses %}
-          <div class="btn-group mb-3" role="group" aria-label="نحوهٔ نمایش دروس">
-            <input type="radio" class="btn-check" name="passed_view" id="view-term" value="term" autocomplete="off" checked>
-            <label class="btn btn-outline-primary btn-sm" for="view-term">بر اساس ترم پیشنهادی</label>
-            <input type="radio" class="btn-check" name="passed_view" id="view-type" value="type" autocomplete="off">
-            <label class="btn btn-outline-primary btn-sm" for="view-type">بر اساس نوع درس</label>
-          </div>
-
-          <div id="panel-term" data-panel="term">
-            {% for term_number, courses in grouped_courses.items() %}
-            <fieldset class="border rounded-3 p-3 mb-3 course-group">
-              <div class="d-flex align-items-center justify-content-between gap-3 mb-2">
-                <legend class="fs-6 fw-semibold mb-0">
-                  {% if term_number is none %}ترم نامشخص{% else %}ترم {{ term_number }}{% endif %}
-                </legend>
-                <label class="form-check mb-0 text-nowrap">
-                  <input class="form-check-input group-select-all" type="checkbox">
-                  <span class="form-check-label small">انتخاب همه</span>
-                </label>
-              </div>
-              <div class="row g-2">
-                {% for course in courses %}{{ types.course_option(course, course.code in passed_codes, false) }}{% endfor %}
-              </div>
-            </fieldset>
-            {% endfor %}
-          </div>
-
-          <div id="panel-type" data-panel="type" class="d-none">
-            {% for type_name, courses in type_groups.items() %}
-            {% set info = course_type_info(type_name) %}
-            <fieldset class="border rounded-3 p-3 mb-3 course-group">
-              <div class="d-flex align-items-center justify-content-between gap-3 mb-2">
-                <legend class="fs-6 fw-semibold mb-0">
-                  <span class="badge type-badge type-{{ info.css }}">{{ info.label }}</span>
-                  <span class="small text-secondary fw-normal">{{ info.hint }}</span>
-                </legend>
-                <label class="form-check mb-0 text-nowrap">
-                  <input class="form-check-input group-select-all" type="checkbox">
-                  <span class="form-check-label small">انتخاب همه</span>
-                </label>
-              </div>
-              <div class="row g-2">
-                {% for course in courses %}{{ types.course_option(course, course.code in passed_codes, true) }}{% endfor %}
-              </div>
-            </fieldset>
-            {% endfor %}
-          </div>
-          <p class="text-secondary small d-none" id="no-search-results">درسی با این عبارت پیدا نشد.</p>
-          {% else %}
-            <div class="alert alert-secondary mb-0">هنوز درسی برای انتخاب ثبت نشده است.</div>
-          {% endif %}
-        </div>
-      </section>
-      <button class="btn btn-primary btn-lg w-100" type="submit">ذخیره اطلاعات</button>
+      <button class="btn btn-primary btn-lg w-100" type="submit">ذخیرهٔ اطلاعات</button>
     </form>
   </div>
+
+  <aside class="col-12 col-lg-3 order-1 order-lg-2" aria-label="جمع واحدهای گذرانده">
+    <div class="passed-side card border-0" id="passed-side"
+         data-required='{{ side_totals|tojson }}'>
+      <details class="card-body p-3" id="side-details" open>
+        <summary class="fw-semibold">
+          واحدهای گذرانده:
+          <span class="fs-5" id="side-total">0</span> از <span id="side-required">{{ side_totals.total }}</span>
+        </summary>
+        <div class="progress my-3" style="height: .7rem" role="progressbar" aria-label="پیشرفت کل"
+             aria-valuemin="0" aria-valuemax="100"><div class="progress-bar" id="side-bar" style="width:0%"></div></div>
+        <ul class="list-unstyled small mb-3" id="side-rows">
+          {% for key in ["عمومی", "پایه", "اصلی", "اختیاری"] %}
+          {% set info = course_type_info(key) %}
+          <li class="mb-2" data-type-row="{{ key }}">
+            <div class="d-flex justify-content-between align-items-center">
+              <span class="badge type-badge type-{{ info.css }}">{{ info.label }}</span>
+              <span><span class="side-count">0</span> از {{ side_totals.get(key, 0) }}</span>
+            </div>
+            <div class="progress mt-1" style="height: .35rem"><div class="progress-bar side-type-bar" style="width:0%; background: var(--tc)"></div></div>
+            <div class="side-extra text-secondary"></div>
+          </li>
+          {% endfor %}
+          <li class="mb-2" data-type-row="اختیاری-مهارتی">
+            <div class="d-flex justify-content-between align-items-center">
+              <span class="badge type-badge type-skill">اختیاری مهارتی</span>
+              <span><span class="side-count">0</span> واحد</span>
+            </div>
+            <div class="text-secondary">جزو ۱۴۰ واحد نیست؛ فقط روی معدل اثر دارد.</div>
+          </li>
+        </ul>
+        <div class="small text-secondary mb-3"><span id="side-courses">0</span> درس انتخاب شده</div>
+        <button class="btn btn-primary w-100" type="submit" form="profile-form">ذخیرهٔ اطلاعات</button>
+      </details>
+    </div>
+  </aside>
 </div>
+{% if chart %}{% endif %}
 <script>
   const panels = { term: document.getElementById("panel-term"), type: document.getElementById("panel-type") };
   const searchInput = document.getElementById("course-search");
@@ -174,5 +250,66 @@
         });
     });
   });
+
+  // ---- live unit statistics (side panel + group headers) ----
+  const side = document.getElementById("passed-side");
+  const required = side ? JSON.parse(side.dataset.required) : {};
+  const termBoxes = [...document.querySelectorAll("#panel-term .course-checkbox")];
+  function statistics() {
+    const totals = { "عمومی": 0, "پایه": 0, "اصلی": 0, "اختیاری": 0, "اختیاری-مهارتی": 0 };
+    const seenGroups = new Set();
+    let courses = 0;
+    termBoxes.forEach((box) => {
+      if (!box.checked) return;
+      courses += 1;
+      const type = box.dataset.type;
+      const units = Number(box.dataset.units);
+      const group = box.dataset.alt;
+      if (group) {
+        // substitute courses (e.g. Quran / Nahj al-Balagha) count once
+        if (seenGroups.has(group)) return;
+        seenGroups.add(group);
+      }
+      if (type in totals) totals[type] += units;
+    });
+    return { totals, courses };
+  }
+  function updateStatistics() {
+    if (!side) return;
+    const { totals, courses } = statistics();
+    let counted = 0;
+    side.querySelectorAll("[data-type-row]").forEach((row) => {
+      const type = row.dataset.typeRow;
+      const value = totals[type] || 0;
+      row.querySelector(".side-count").textContent = value;
+      const need = required[type];
+      if (need !== undefined && type !== "اختیاری-مهارتی") {
+        const shown = type === "اختیاری" ? Math.min(value, need) : value;
+        counted += shown;
+        row.querySelector(".side-type-bar").style.width = `${need ? Math.min(100, (100 * shown) / need) : 100}%`;
+        const extra = row.querySelector(".side-extra");
+        if (extra) extra.textContent = value > need ? `${value - need} واحد بیش از نیاز (حساب نمی‌شود)` : "";
+      }
+    });
+    document.getElementById("side-total").textContent = counted;
+    document.getElementById("side-bar").style.width = `${required.total ? Math.min(100, (100 * counted) / required.total) : 0}%`;
+    document.getElementById("side-courses").textContent = courses;
+    // units per group header
+    document.querySelectorAll(".course-group").forEach((group) => {
+      const label = group.querySelector(".group-units");
+      if (!label) return;
+      let done = 0;
+      group.querySelectorAll(".course-checkbox:checked").forEach((box) => { done += Number(box.dataset.units); });
+      label.textContent = `${done} از ${label.dataset.total} واحد`;
+    });
+  }
+  document.querySelectorAll(".course-checkbox, .group-select-all").forEach((box) => {
+    box.addEventListener("change", updateStatistics);
+  });
+  // on narrow screens the side box starts collapsed so it does not hide the list
+  updateStatistics();
+  if (window.matchMedia && window.matchMedia("(max-width: 991px)").matches) {
+    document.getElementById("side-details")?.removeAttribute("open");
+  }
 </script>
 {% endblock %}

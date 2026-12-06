@@ -3,9 +3,33 @@ from datetime import datetime
 from ..extensions import db
 
 
+class Chart(db.Model):
+    """A curriculum chart (one per entry year); each has its own Excel catalog."""
+
+    __tablename__ = "charts"
+
+    id = db.Column(db.Integer, primary_key=True)
+    title = db.Column(db.String(200), nullable=False)
+    # first three digits of the student code (e.g. "403"); used for auto-detection
+    entry_prefix = db.Column(db.String(3), unique=True, nullable=True)
+    updated_at = db.Column(
+        db.DateTime, nullable=False, default=datetime.utcnow, onupdate=datetime.utcnow
+    )
+
+
+class Setting(db.Model):
+    """Small key/value store for admin switches and texts (guest mode, help)."""
+
+    __tablename__ = "settings"
+
+    key = db.Column(db.String(60), primary_key=True)
+    value = db.Column(db.Text, nullable=False, default="")
+
+
 class Course(db.Model):
     __tablename__ = "courses"
 
+    chart_id = db.Column(db.Integer, primary_key=True, autoincrement=False, default=1)
     code = db.Column(db.String(7), primary_key=True)
     name = db.Column(db.String(200), nullable=False)
     total_units = db.Column(db.Integer, nullable=False)
@@ -19,25 +43,29 @@ class Dependency(db.Model):
     __tablename__ = "dependencies"
     __table_args__ = (
         db.UniqueConstraint(
-            "course_code", "related_code", "type", name="uq_dependency_pair_type"
+            "chart_id", "course_code", "related_code", "type", name="uq_dependency_pair_type"
         ),
         db.CheckConstraint("type IN ('prereq', 'coreq')", name="ck_dependency_type"),
     )
 
     id = db.Column(db.Integer, primary_key=True)
-    course_code = db.Column(db.String(7), db.ForeignKey("courses.code"), nullable=False)
-    related_code = db.Column(db.String(7), db.ForeignKey("courses.code"), nullable=False)
+    chart_id = db.Column(db.Integer, nullable=False, default=1, index=True)
+    course_code = db.Column(db.String(7), nullable=False)
+    related_code = db.Column(db.String(7), nullable=False)
     type = db.Column(db.String(10), nullable=False)
 
 
 class Offering(db.Model):
     __tablename__ = "offerings"
     __table_args__ = (
-        db.UniqueConstraint("course_code", "group_number", name="uq_offering_group"),
+        db.UniqueConstraint(
+            "chart_id", "course_code", "group_number", name="uq_offering_group"
+        ),
     )
 
     id = db.Column(db.Integer, primary_key=True)
-    course_code = db.Column(db.String(7), db.ForeignKey("courses.code"), nullable=False)
+    chart_id = db.Column(db.Integer, nullable=False, default=1, index=True)
+    course_code = db.Column(db.String(7), nullable=False)
     group_number = db.Column(db.String(20), nullable=False)
     instructor = db.Column(db.String(200), nullable=False)
     gender = db.Column(db.String(10), nullable=True)
@@ -82,6 +110,9 @@ class Student(db.Model):
     previous_gpa = db.Column(db.Float, nullable=True)
     current_term = db.Column(db.Integer, nullable=True)
     passed_units = db.Column(db.Integer, nullable=True)
+    chart_id = db.Column(db.Integer, nullable=True)
+    is_guest = db.Column(db.Boolean, nullable=False, default=False)
+    created_at = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
 
 
 class PassedCourse(db.Model):
@@ -112,9 +143,7 @@ class PreRegisteredCourse(db.Model):
     student_code = db.Column(
         db.String(30), db.ForeignKey("students.student_code"), primary_key=True
     )
-    course_code = db.Column(
-        db.String(7), db.ForeignKey("courses.code"), primary_key=True
-    )
+    course_code = db.Column(db.String(7), primary_key=True)
 
 
 class DraftPlan(db.Model):
@@ -137,7 +166,8 @@ class CourseCondition(db.Model):
     __tablename__ = "course_conditions"
 
     id = db.Column(db.Integer, primary_key=True)
-    course_code = db.Column(db.String(7), db.ForeignKey("courses.code"), nullable=False)
+    chart_id = db.Column(db.Integer, nullable=False, default=1, index=True)
+    course_code = db.Column(db.String(7), nullable=False)
     kind = db.Column(db.String(20), nullable=False)  # min_units | min_term
     value = db.Column(db.Integer, nullable=False)
     mandatory = db.Column(db.Boolean, nullable=False, default=True)
@@ -154,7 +184,8 @@ class CourseEquivalent(db.Model):
     __tablename__ = "course_equivalents"
 
     id = db.Column(db.Integer, primary_key=True)
-    course_code = db.Column(db.String(7), db.ForeignKey("courses.code"), nullable=False)
+    chart_id = db.Column(db.Integer, nullable=False, default=1, index=True)
+    course_code = db.Column(db.String(7), nullable=False)
     equivalent_codes = db.Column(db.String(80), nullable=False)
     name = db.Column(db.String(300), nullable=True)
     note = db.Column(db.String(300), nullable=True)
@@ -166,8 +197,9 @@ class CourseAlternative(db.Model):
     __tablename__ = "course_alternatives"
 
     id = db.Column(db.Integer, primary_key=True)
+    chart_id = db.Column(db.Integer, nullable=False, default=1, index=True)
     group_name = db.Column(db.String(200), nullable=False)
-    course_code = db.Column(db.String(7), db.ForeignKey("courses.code"), nullable=False)
+    course_code = db.Column(db.String(7), nullable=False)
 
 
 class SelectedCourse(db.Model):

@@ -8,6 +8,7 @@ from openpyxl import load_workbook
 from ..extensions import db
 import jdatetime
 
+from .charts import get_or_create_default_chart
 from ..models import (
     Course,
     CourseAlternative,
@@ -104,8 +105,14 @@ class ExcelImportError(ValueError):
         super().__init__("\n".join(self.errors))
 
 
-def import_courses_workbook(source):
-    """Validate all workbook rows, then replace the course catalog atomically."""
+def import_courses_workbook(source, chart_id=None):
+    """Validate all workbook rows, then replace one chart's catalog atomically.
+
+    Every chart (entry year) has its own catalog, so uploading a workbook only
+    replaces the rows of ``chart_id``. Without an id the default chart is used.
+    """
+    if chart_id is None:
+        chart_id = get_or_create_default_chart().id
     try:
         workbook = load_workbook(source, read_only=True, data_only=True)
     except (BadZipFile, OSError, ValueError) as exc:
@@ -155,10 +162,28 @@ def import_courses_workbook(source):
         raise ExcelImportError(errors)
 
     try:
-        # The workbook is the full catalog of the term: replace the old one.
-        for model in (Exam, Session, PreRegistered, Offering, Dependency,
-                      CourseCondition, CourseEquivalent, CourseAlternative, Course):
-            db.session.query(model).delete(synchronize_session=False)
+        # The workbook is the full catalog of this chart: replace the old one.
+        old_offering_ids = [
+            offering_id
+            for (offering_id,) in db.session.query(Offering.id).filter_by(chart_id=chart_id)
+        ]
+        if old_offering_ids:
+            for model in (Exam, Session):
+                db.session.query(model).filter(
+                    model.offering_id.in_(old_offering_ids)
+                ).delete(synchronize_session=False)
+            db.session.query(PreRegistered).filter(
+                PreRegistered.offering_id.in_(old_offering_ids)
+            ).delete(synchronize_session=False)
+        for model in (Offering, Dependency, CourseCondition, CourseEquivalent,
+                      CourseAlternative, Course):
+            db.session.query(model).filter_by(chart_id=chart_id).delete(
+                synchronize_session=False
+            )
+        rows = [*courses, *dependencies, *offerings]
+        rows += [item for item, _row in (*conditions, *equivalents, *alternatives)]
+        for item in rows:
+            item.chart_id = chart_id
         db.session.add_all(courses)
         db.session.add_all(dependencies)
         db.session.add_all(offerings)

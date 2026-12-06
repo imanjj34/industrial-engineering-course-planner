@@ -6,6 +6,7 @@ import pytest
 
 from app import create_app
 from app.extensions import db
+from app.models import Chart
 from app.models import Course, DraftPlan, Exam, Offering, Session
 from app.services.scheduler import find_conflicts
 
@@ -22,6 +23,8 @@ def scheduler_app():
     )
     with application.app_context():
         db.create_all()
+        db.session.add(Chart(id=1, title="چارت آزمایشی", entry_prefix="123"))
+        db.session.commit()
 
     yield application
 
@@ -216,3 +219,65 @@ def test_planner_saves_groups_and_preferences_even_with_conflict_warnings(schedu
     assert b"window.print()" in printable.data
     assert "تداخل".encode() in printable.data
     assert "امتحان".encode() in printable.data
+
+
+# ---- exams that must NOT be reported as conflicts ----
+
+def _exam(day, start, end):
+    return {"date": day, "start_time": start, "end_time": end}
+
+
+def _exam_conflicts(first, second):
+    return [
+        item
+        for item in find_conflicts([
+            _offering("الف", "01", exams=first),
+            _offering("ب", "01", exams=second),
+        ])
+        if item["kind"] == "exam"
+    ]
+
+
+def test_exams_on_different_dates_never_conflict_even_at_the_same_time():
+    assert not _exam_conflicts(
+        [_exam(date(2027, 1, 14), time(9), time(11))],
+        [_exam(date(2027, 1, 15), time(9), time(11))],
+    )
+
+
+def test_back_to_back_exams_on_the_same_day_do_not_conflict():
+    assert not _exam_conflicts(
+        [_exam(date(2027, 1, 14), time(9), time(11))],
+        [_exam(date(2027, 1, 14), time(11), time(13))],        # starts exactly when the first ends
+    )
+
+
+def test_exams_in_separate_parts_of_the_same_day_do_not_conflict():
+    assert not _exam_conflicts(
+        [_exam(date(2027, 1, 14), time(8), time(10))],
+        [_exam(date(2027, 1, 14), time(15), time(17))],
+    )
+
+
+def test_a_course_without_an_exam_never_conflicts_on_exams():
+    assert not _exam_conflicts([_exam(date(2027, 1, 14), time(9), time(11))], [])
+
+
+def test_one_course_with_two_exams_only_clashes_with_the_matching_one():
+    first = [_exam(date(2027, 1, 14), time(9), time(11)), _exam(date(2027, 1, 20), time(9), time(11))]
+    second = [_exam(date(2027, 1, 20), time(10), time(12))]
+    clashes = _exam_conflicts(first, second)
+    assert len(clashes) == 1 and clashes[0]["date"] == date(2027, 1, 20)
+
+
+def test_midterm_and_final_of_the_same_course_are_not_compared_with_each_other():
+    midterm = _exam(date(2027, 1, 14), time(9), time(11))
+    final = _exam(date(2027, 1, 14), time(9), time(11))        # same slot, but same offering
+    assert not [item for item in find_conflicts([_offering("الف", "01", exams=[midterm, final])])
+                if item["kind"] == "exam"]
+
+
+def test_exam_conflict_dates_are_shown_in_jalali_on_the_planner_pages():
+    from app.services.scheduler import to_jalali
+
+    assert to_jalali(date(2027, 1, 14)) == "1405/10/24"

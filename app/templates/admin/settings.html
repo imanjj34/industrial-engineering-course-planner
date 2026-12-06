@@ -1,0 +1,26 @@
+{% extends "admin/base.html" %}
+{% block title %}تنظیمات{% endblock %}
+{% block content %}
+<div class="row"><div class="col-lg-8">
+  <section class="card border-0">
+    <div class="card-body p-4">
+      <h1 class="h4 mb-3">تنظیمات</h1>
+      <form method="post">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <div class="form-check form-switch fs-5 mb-2">
+          <input class="form-check-input" type="checkbox" role="switch" id="guest_mode" name="guest_mode"
+                 {% if guest_mode %}checked{% endif %}>
+          <label class="form-check-label" for="guest_mode">ورود مهمان (Guest mode)</label>
+        </div>
+        <p class="text-secondary">
+          وقتی روشن است، در صفحهٔ ورود دکمهٔ «ورود به‌عنوان مهمان» نمایش داده می‌شود. مهمان بدون کد دانشجویی وارد می‌شود،
+          خودش چارت را انتخاب می‌کند و اطلاعاتش فقط موقت است: با خروج، و در هر حال بعد از ۲۴ ساعت پاک می‌شود.
+          خاموش کردن، ورود مهمان جدید را می‌بندد.
+        </p>
+        <p class="small text-secondary">حساب‌های مهمان موجود: {{ guest_count }}</p>
+        <button class="btn btn-primary" type="submit">ذخیره</button>
+      </form>
+    </div>
+  </section>
+</div></div>
+{% endblock %}

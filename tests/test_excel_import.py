@@ -5,6 +5,7 @@ from openpyxl import Workbook
 
 from app import create_app
 from app.extensions import db
+from app.models import Chart
 from app.models import Course, Dependency, Offering, Session
 from app.services.excel_import import ExcelImportError, import_courses_workbook
 from scripts.generate_sample_excel import generate_sample_excel
@@ -22,6 +23,8 @@ def app():
     with application.app_context():
         assert application.config["SQLALCHEMY_DATABASE_URI"] == "sqlite://"
         db.create_all()
+        db.session.add(Chart(id=1, title="چارت آزمایشی", entry_prefix="123"))
+        db.session.commit()
         yield application
         db.session.remove()
         db.drop_all()

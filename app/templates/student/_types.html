@@ -26,6 +26,8 @@
   <label class="course-card type-card type-{{ info.css }} form-check border rounded-3 p-3 d-flex gap-2">
     <input class="form-check-input mt-1 course-checkbox" type="checkbox"
            name="passed_course_codes" value="{{ course.code }}"
+           data-units="{{ course.total_units }}" data-type="{{ course.course_type }}"
+           data-alt="{{ alt_group_of.get(course.code, '') }}"
            {% if checked %}checked{% endif %} {% if disabled %}disabled{% endif %}>
     <span>
       <span class="d-block fw-semibold">{{ course.name }}</span>

@@ -1,0 +1,49 @@
+{% extends "admin/base.html" %}
+{% block title %}راهنمای گلستان{% endblock %}
+{% block content %}
+<div class="row g-4">
+  <div class="col-lg-7">
+    <section class="card border-0">
+      <div class="card-body p-4">
+        <h1 class="h4 mb-2">راهنمای دریافت اطلاعات از گلستان</h1>
+        <p class="text-secondary">متن این صفحه با Markdown نوشته می‌شود و برای دانشجویان در مسیر <bdi>/help</bdi> نمایش داده می‌شود. می‌توانید متن را همین‌جا ویرایش کنید یا یک فایل ‎.md بارگذاری کنید.</p>
+        <form method="post" enctype="multipart/form-data">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <label class="form-label" for="markdown">متن (Markdown)</label>
+          <textarea class="form-control font-monospace mb-3" id="markdown" name="markdown" rows="22" dir="rtl">{{ text }}</textarea>
+          <label class="form-label" for="markdown_file">یا بارگذاری فایل ‎.md (UTF-8)</label>
+          <input class="form-control mb-3" id="markdown_file" name="markdown_file" type="file" accept=".md,.markdown,.txt">
+          <div class="d-flex flex-wrap gap-2">
+            <button class="btn btn-primary" type="submit" name="action" value="save">ذخیره</button>
+            <button class="btn btn-outline-primary" type="submit" name="action" value="preview">پیش‌نمایش (بدون ذخیره)</button>
+            <button class="btn btn-outline-danger me-auto" type="submit" name="action" value="reset"
+                    onclick="return confirm('متن پیش‌فرض جایگزین شود؟')">بازگشت به پیش‌فرض</button>
+          </div>
+        </form>
+      </div>
+    </section>
+    <section class="card border-0 mt-4">
+      <div class="card-body p-4">
+        <h2 class="h5">چطور بنویسم؟</h2>
+        <ul class="mb-2">
+          <li>عنوان: <code># عنوان بزرگ</code> و <code>## عنوان کوچک‌تر</code></li>
+          <li>پررنگ: <code>**متن**</code> · فهرست: خطی که با <code>- </code> یا <code>1. </code> شروع شود</li>
+          <li>نقل‌قول/هشدار: خطی که با <code>&gt; </code> شروع شود</li>
+          <li>جدول: <code>| ستون۱ | ستون۲ |</code> و زیرش <code>|---|---|</code></li>
+          <li>تصویر: فایل را در پوشهٔ <code>app/static/help/</code> بگذارید (مثلاً <code>step1.png</code>) و بنویسید <code>![توضیح تصویر](/static/help/step1.png)</code></li>
+          <li>کد HTML داخل متن نمایش داده نمی‌شود (برای امنیت)؛ فقط Markdown.</li>
+        </ul>
+        <p class="small text-secondary mb-0">پیشنهاد: ابتدا مسیر دقیق منو در گلستان دانشگاه خودتان را مرحله‌به‌مرحله بنویسید و برای هر مرحله یک تصویر بگذارید.</p>
+      </div>
+    </section>
+  </div>
+  <div class="col-lg-5">
+    <section class="card border-0">
+      <div class="card-body p-4">
+        <h2 class="h5">پیش‌نمایش</h2>
+        <article class="help-content">{{ preview|safe }}</article>
+      </div>
+    </section>
+  </div>
+</div>
+{% endblock %}

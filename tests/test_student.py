@@ -9,7 +9,9 @@ from sqlalchemy import inspect
 
 from app import create_app
 from app.extensions import db
+from app.models import Chart
 from app.models import (
+    Chart,
     Course,
     Offering,
     PassedCourse,
@@ -32,6 +34,8 @@ def student_app():
     )
     with application.app_context():
         db.create_all()
+        db.session.add(Chart(id=1, title="چارت آزمایشی", entry_prefix="123"))
+        db.session.commit()
 
     yield application
 
@@ -61,7 +65,7 @@ def test_student_login_validates_code_and_uses_a_fresh_secure_session(student_ap
         data={"csrf_token": csrf_token(client), "student_code": "1234"},
     )
     assert invalid.status_code == 200
-    assert "۸ تا ۱۲ رقم".encode() in invalid.data
+    assert "دقیقاً ۸ رقم".encode() in invalid.data
 
     response = login(client, "۱۲۳۴۵۶۷۸")
     assert response.status_code == 302
@@ -412,8 +416,8 @@ def test_courses_page_marks_preregistration_and_warns_above_unit_limit(student_a
     assert "از سقف 14 واحد بیشتر است".encode() in submitted.data
 
 
-def test_existing_stage_two_database_gets_term_column_without_data_loss(tmp_path):
-    database_path = tmp_path / "stage-two.db"
+def test_old_database_is_rebuilt_for_per_chart_catalogs_but_students_are_kept(tmp_path):
+    database_path = tmp_path / "old.db"
     with sqlite3.connect(database_path) as connection:
         connection.execute(
             "CREATE TABLE courses ("
@@ -421,9 +425,11 @@ def test_existing_stage_two_database_gets_term_column_without_data_loss(tmp_path
             "total_units INTEGER NOT NULL, practical_units INTEGER NOT NULL, "
             "course_type VARCHAR(20) NOT NULL)"
         )
+        connection.execute("INSERT INTO courses VALUES ('1234567', 'ریاضی', 3, 0, 'پایه')")
         connection.execute(
-            "INSERT INTO courses VALUES ('1234567', 'ریاضی', 3, 0, 'پایه')"
+            "CREATE TABLE students (student_code VARCHAR(30) PRIMARY KEY, previous_gpa FLOAT)"
         )
+        connection.execute("INSERT INTO students VALUES ('40343363', 17.5)")
 
     application = create_app(
         {
@@ -433,10 +439,11 @@ def test_existing_stage_two_database_gets_term_column_without_data_loss(tmp_path
         }
     )
     with application.app_context():
-        assert "term_number" in {
-            column["name"] for column in inspect(db.engine).get_columns("courses")
-        }
-        assert db.session.get(Course, "1234567").name == "ریاضی"
+        columns = {column["name"] for column in inspect(db.engine).get_columns("courses")}
+        assert {"chart_id", "term_number", "note"} <= columns
+        assert Course.query.count() == 0                     # catalog is re-uploaded per chart
+        student = db.session.get(Student, "40343363")        # student data survives
+        assert student.previous_gpa == 17.5 and student.is_guest is False and student.chart_id is None
 
 
 def test_preview_names_old_codes_through_the_equivalents_sheet(student_app):
@@ -451,7 +458,7 @@ def test_preview_names_old_codes_through_the_equivalents_sheet(student_app):
             CourseEquivalent(course_code="2214362", equivalent_codes="2214342"),
         ])
         db.session.commit()
-        names = _preview_course_names(("2214362", "2214342", "9999999"))
+        names = _preview_course_names(("2214362", "2214342", "9999999"), 1)
         assert names["2214362"] == "اقتصاد کلان"
         assert names["2214342"] == "معادل «اقتصاد کلان»"
         assert "9999999" not in names
@@ -504,7 +511,8 @@ def test_passed_courses_can_be_listed_by_term_or_by_course_type(student_app):
     assert 'id="panel-term"' in html and 'id="panel-type"' in html
     # type view: grouped with colour classes, the same passed course is checked in both
     assert "اجباری (اصلی)" in html and "type-main" in html and "type-elective" in html
-    assert html.count('value="1111111"\n           checked') == 2
+    checked = re.findall(r'<input[^>]*value="1111111"[^>]*>', html)
+    assert len(checked) == 2 and all(" checked" in tag for tag in checked)
     # the hidden type panel is disabled so only one copy is submitted
     type_panel = html[html.index('id="panel-type"'):]
     assert "disabled" in type_panel
@@ -612,7 +620,7 @@ def test_planner_lists_saved_courses_first_and_exposes_live_data(student_app):
     html = client.get("/planner").get_data(as_text=True)
     names = [n.strip() for n in re.findall(r'<h3 class="h6 mb-1">([^<]+?)\s*<span', html)]
     assert names[0] == "ج" and set(names) == {"ج", "الف", "ب"}   # saved course first
-    assert "درس‌های ذخیره‌شدهٔ شما" in html and 'id="tab-schedule"' in html
+    assert "درس‌های ذخیره‌شدهٔ شما" in html and 'id="panel-schedule"' in html and 'id="exam-body"' in html and 'role="tab"' not in html
     blob = re.search(r'<script type="application/json" id="planner-data">(.*?)</script>', html, re.S)
     data = json.loads(blob.group(1))
     assert data["days"][0] == "شنبه" and len(data["offerings"]) == 3
@@ -632,7 +640,10 @@ def test_home_shows_degree_progress_with_the_elective_requirement(student_app):
     assert "پیشرفت تحصیلی" in html
     assert "فقط 22 واحد اختیاری لازم است" in html
     assert "3 از 6 واحد" in html            # mandatory: passed الف of الف+ب
-    assert "دروس اجباری باقی‌مانده" in html and "ب · 3 واحد" in html
+    assert "دروس اجباری باقی‌مانده" in html and "<caption" in html
+    table = html[html.index("<table"):html.index("</table>")]
+    assert "<td>ب</td>" in table and "<td>الف</td>" not in table      # passed course is not listed
+    assert "1 درس · 3 واحد" in table
 
 
 def test_planner_orders_saved_courses_first_then_by_suggested_term(student_app):
@@ -678,3 +689,98 @@ def test_week_parity_is_shown_in_persian_not_as_even_odd(student_app):
     blob = re.search(r'<script type="application/json" id="planner-data">(.*?)</script>', html, re.S)
     sessions = [s for o in json.loads(blob.group(1))["offerings"].values() for s in o["sessions"]]
     assert "زوج" in {item["parity"] for item in sessions}
+
+
+# ---- 8-digit login, charts by entry prefix, guest mode ----
+
+def test_student_code_must_be_exactly_eight_digits(student_app):
+    client = student_app.test_client()
+    for bad in ("1234567", "123456789", "abcdefgh", "1234 567"):
+        response = client.post("/", data={"csrf_token": csrf_token(client), "student_code": bad})
+        assert response.status_code == 200 and "دقیقاً ۸ رقم".encode() in response.data
+    assert login(client, "12345678").status_code == 302
+
+
+def test_chart_is_detected_from_the_first_three_digits_of_the_code(student_app):
+    with student_app.app_context():
+        db.session.add(Chart(id=2, title="ورودی ۱۴۰۳", entry_prefix="403"))
+        db.session.commit()
+    client = student_app.test_client()
+    login(client, "40343363")
+    with student_app.app_context():
+        assert db.session.get(Student, "40343363").chart_id == 2
+    other = student_app.test_client()
+    login(other, "50043363")                     # no chart for 500 -> must be chosen manually
+    with student_app.app_context():
+        assert db.session.get(Student, "50043363").chart_id is None
+
+
+def test_student_without_a_chart_is_sent_to_choose_one_when_several_exist(student_app):
+    with student_app.app_context():
+        db.session.add(Chart(id=2, title="ورودی ۱۴۰۳", entry_prefix="403"))
+        db.session.commit()
+    client = student_app.test_client()
+    login(client, "50043363")
+    response = client.get("/courses")
+    assert response.status_code == 302 and response.location.endswith("/profile")
+    chosen = client.post(
+        "/profile/chart", data={"csrf_token": csrf_token(client, "/profile"), "chart_id": "2"}
+    )
+    assert chosen.status_code == 302
+    assert client.get("/courses").status_code == 200
+
+
+def test_each_chart_only_shows_its_own_courses(student_app):
+    with student_app.app_context():
+        db.session.add(Chart(id=2, title="ورودی ۱۴۰۳", entry_prefix="403"))
+        db.session.add_all([
+            Course(chart_id=1, code="1111111", name="فقط چارت یک", total_units=3, course_type="اصلی", term_number=1),
+            Course(chart_id=2, code="1111111", name="همان کد در چارت دو", total_units=2, course_type="پایه", term_number=1),
+        ])
+        db.session.commit()
+    first = student_app.test_client()
+    login(first, "12345678")                      # prefix 123 -> chart 1
+    second = student_app.test_client()
+    login(second, "40343363")                     # prefix 403 -> chart 2
+    assert "فقط چارت یک" in first.get("/profile").get_data(as_text=True)
+    page = second.get("/profile").get_data(as_text=True)
+    assert "همان کد در چارت دو" in page and "فقط چارت یک" not in page
+
+
+def test_guest_mode_is_off_by_default_and_creates_a_temporary_account(student_app):
+    from app.services.charts import set_setting
+
+    client = student_app.test_client()
+    assert "ورود به‌عنوان مهمان" not in client.get("/").get_data(as_text=True)
+    denied = client.post("/guest", data={"csrf_token": csrf_token(client)})
+    assert denied.status_code == 302 and denied.location.endswith("/")
+    with student_app.app_context():
+        set_setting("guest_mode", "1")
+    assert "ورود به‌عنوان مهمان" in client.get("/").get_data(as_text=True)
+    ok = client.post("/guest", data={"csrf_token": csrf_token(client)})
+    assert ok.status_code == 302
+    with student_app.app_context():
+        guest = Student.query.filter_by(is_guest=True).one()
+        assert guest.student_code.startswith("guest-")
+    assert "حالت مهمان" in client.get("/profile").get_data(as_text=True)
+    client.post("/logout", data={"csrf_token": csrf_token(client, "/profile")})
+    with student_app.app_context():
+        assert Student.query.filter_by(is_guest=True).count() == 0   # deleted on logout
+
+
+def test_old_guest_accounts_are_purged_on_the_next_guest_login(student_app):
+    from datetime import datetime, timedelta
+
+    from app.services.charts import set_setting
+
+    with student_app.app_context():
+        set_setting("guest_mode", "1")
+        db.session.add(Student(student_code="guest-old", is_guest=True,
+                               created_at=datetime.utcnow() - timedelta(hours=30)))
+        db.session.add(PassedCourse(student_code="guest-old", course_code="1111111"))
+        db.session.commit()
+    client = student_app.test_client()
+    client.post("/guest", data={"csrf_token": csrf_token(client)})
+    with student_app.app_context():
+        assert db.session.get(Student, "guest-old") is None
+        assert PassedCourse.query.filter_by(student_code="guest-old").count() == 0

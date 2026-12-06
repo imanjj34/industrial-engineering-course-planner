@@ -1,14 +1,38 @@
 {% extends "admin/base.html" %}
-{% block title %}بارگذاری ترم{% endblock %}
+{% block title %}چارت‌ها و بارگذاری ترم{% endblock %}
 {% block content %}
 <div class="row g-4">
   <div class="col-lg-8">
     <section class="card border-0">
       <div class="card-body p-4">
-        <h1 class="h4 mb-2">بارگذاری فایل ترم</h1>
+        <h1 class="h4 mb-2">بارگذاری فایل Excel برای یک چارت</h1>
         <p class="text-secondary">فقط فایل Excel با پسوند ‎.xlsx و حداکثر حجم {{ config.MAX_CONTENT_LENGTH // (1024 * 1024) }} مگابایت پذیرفته می‌شود.</p>
         <form method="post" enctype="multipart/form-data">
           <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <div class="row g-3 mb-3">
+            <div class="col-12 col-md-6">
+              <label class="form-label" for="chart_id">چارت (ورودی)</label>
+              <select class="form-select" id="chart_id" name="chart_id">
+                <option value="new">چارت جدید</option>
+                {% for row in charts %}
+                <option value="{{ row.chart.id }}">جایگزینی: {{ row.chart.title }}{% if row.chart.entry_prefix %} ({{ row.chart.entry_prefix }}…){% endif %}</option>
+                {% endfor %}
+              </select>
+            </div>
+            <div class="col-6 col-md-3">
+              <label class="form-label" for="entry_prefix">سه رقم اول کد دانشجویی</label>
+              <input class="form-control" id="entry_prefix" name="entry_prefix" inputmode="numeric"
+                     pattern="[0-9۰-۹]{3}" maxlength="3" placeholder="403" aria-describedby="prefix-help">
+            </div>
+            <div class="col-6 col-md-3">
+              <label class="form-label" for="title">عنوان</label>
+              <input class="form-control" id="title" name="title" maxlength="200" placeholder="ورودی ۱۴۰۳">
+            </div>
+            <div class="form-text" id="prefix-help">
+              دانشجویی که کدش با این سه رقم شروع شود (مثل <bdi>403xxxxx</bdi>) خودکار به این چارت وصل می‌شود؛ وگرنه خودش در «اطلاعات تحصیلی» چارت را انتخاب می‌کند.
+              هنگام جایگزینی، فقط اگر مقدار بنویسید پیشوند یا عنوان عوض می‌شود.
+            </div>
+          </div>
           <div class="mb-3">
             <label class="form-label" for="workbook">فایل Excel</label>
             <input class="form-control" id="workbook" name="workbook" type="file" accept=".xlsx" required>
@@ -16,6 +40,37 @@
           <button class="btn btn-primary" type="submit">اعتبارسنجی و بارگذاری</button>
           <a class="btn btn-outline-secondary me-2" href="{{ url_for('admin.sample_workbook') }}">دانلود فایل نمونه</a>
         </form>
+      </div>
+    </section>
+    <section class="card border-0 mt-4">
+      <div class="card-body p-4">
+        <h2 class="h5">چارت‌های ثبت‌شده</h2>
+        {% if charts %}
+        <div class="table-responsive">
+          <table class="table align-middle mb-0">
+            <thead><tr><th>عنوان</th><th>پیشوند</th><th>درس‌ها</th><th>گروه‌ها</th><th>دانشجویان</th><th>آخرین به‌روزرسانی</th><th></th></tr></thead>
+            <tbody>
+              {% for row in charts %}
+              <tr>
+                <td>{{ row.chart.title }}</td>
+                <td><bdi>{{ row.chart.entry_prefix or "—" }}</bdi></td>
+                <td>{{ row.courses }}</td><td>{{ row.groups }}</td><td>{{ row.students }}</td>
+                <td><bdi>{{ row.chart.updated_at.strftime("%Y-%m-%d %H:%M") }}</bdi></td>
+                <td>
+                  <form method="post" action="{{ url_for('admin.delete_chart', chart_id=row.chart.id) }}"
+                        onsubmit="return confirm('این چارت و همهٔ دروس و گروه‌هایش حذف شود؟')">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    <button class="btn btn-outline-danger btn-sm" type="submit">حذف</button>
+                  </form>
+                </td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+        {% else %}
+        <p class="text-secondary mb-0">هنوز چارتی بارگذاری نشده است.</p>
+        {% endif %}
       </div>
     </section>
     {% if errors %}

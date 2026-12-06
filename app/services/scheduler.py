@@ -19,6 +19,13 @@ TIMELINE_DAYS = ("شنبه", "یکشنبه", "دوشنبه", "سه‌شنبه", 
 TIMELINE_LANE_HEIGHT = 56
 
 
+def to_jalali(value):
+    """``YYYY/MM/DD`` Jalali text of a date."""
+    import jdatetime
+
+    return jdatetime.date.fromgregorian(date=value).strftime("%Y/%m/%d")
+
+
 def display_parity(parity):
     """Persian label of a stored week parity (``even``/``odd``/None)."""
     return _PARITY_LABELS.get(parity, parity) if parity else None

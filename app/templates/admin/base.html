@@ -21,6 +21,9 @@
       <a class="navbar-brand fw-bold" href="{{ url_for('admin.upload') }}">پنل مدیریت</a>
       {% if session.get('admin_authenticated') %}
       <div class="d-flex align-items-center gap-3">
+        <a class="nav-link" href="{{ url_for('admin.upload') }}">چارت‌ها</a>
+        <a class="nav-link" href="{{ url_for('admin.help_editor') }}">راهنمای گلستان</a>
+        <a class="nav-link" href="{{ url_for('admin.settings') }}">تنظیمات</a>
         <a class="nav-link" href="{{ url_for('admin.stats') }}">آمار</a>
         <form method="post" action="{{ url_for('admin.logout') }}">
           <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">

@@ -25,9 +25,13 @@
     .type-badge { background: var(--tb); color: var(--tc); border: 1px solid var(--tc); font-weight: 500; }
     .type-card { border-inline-start: 5px solid var(--tc) !important; background: var(--tb); }
     .type-legend summary { cursor: pointer; }
+    .help-content img { max-width: 100%; height: auto; border: 1px solid #e4e7ec; border-radius: .5rem; }
+    .help-content table { width: 100%; margin-bottom: 1rem; }
+    .help-content th, .help-content td { border: 1px solid #d0d5dd; padding: .4rem .6rem; }
+    .help-content blockquote { border-inline-start: 4px solid #f79009; background: #fffaeb; padding: .6rem 1rem; margin: 1rem 0; }
     /* weekly timeline: rows = days, columns = hours (right-to-left) */
     .tl-wrap { overflow-x: auto; }
-    .tl { min-width: 54rem; border: 1px solid #e4e7ec; border-radius: .5rem; overflow: hidden; background: #fff; }
+    .tl { min-width: 40rem; border: 1px solid #e4e7ec; border-radius: .5rem; overflow: hidden; background: #fff; }
     .tl-row { display: flex; border-top: 1px solid #e4e7ec; }
     .tl-row:first-child { border-top: 0; }
     .tl-label { flex: 0 0 5.5rem; padding: .5rem; font-weight: 600; background: #f9fafb; display: flex; align-items: center; }
@@ -39,6 +43,17 @@
       line-height: 1.3; background: var(--tb); color: #1d2939; border: 1px solid var(--tc); border-inline-start-width: 4px; }
     .tl-conflict { outline: 2px dashed #d92d20; outline-offset: 1px;
       background-image: repeating-linear-gradient(45deg, transparent, transparent 6px, #d92d2026 6px, #d92d2026 12px); }
+    .passed-side { position: sticky; top: 1rem; max-height: calc(100vh - 2rem); overflow-y: auto; }
+    @media (max-width: 991.98px) { .passed-side { top: 0; z-index: 15; box-shadow: 0 .25rem .75rem #172b4d1f; } }
+    .schedule-side { position: sticky; top: 6.5rem; max-height: calc(100vh - 7rem); overflow-y: auto; }
+    @media (max-width: 1199.98px) { .schedule-side { position: static; max-height: none; overflow: visible; } }
+    .tl-block .tl-remove { position: absolute; top: 1px; inset-inline-end: 1px; width: 1.2rem; height: 1.2rem; line-height: 1; padding: 0; border: 0;
+      border-radius: 50%; background: #fff; color: #b42318; font-size: .85rem; cursor: pointer; box-shadow: 0 0 0 1px #d0d5dd; }
+    .tl-block .tl-remove:hover, .tl-block .tl-remove:focus-visible { background: #b42318; color: #fff; }
+    .group-menu > summary { cursor: pointer; list-style: none; }
+    .group-menu > summary::-webkit-details-marker { display: none; }
+    .group-menu[open] > summary { border-bottom: 1px solid #e4e7ec; margin-bottom: .5rem; }
+    .exam-conflict { background: #fef3f2 !important; }
     .live-bar { position: sticky; top: 0; z-index: 20; box-shadow: 0 0.25rem 0.75rem #172b4d1f; }
   </style>
 </head>
@@ -53,6 +68,7 @@
         <a class="link-primary text-decoration-none" href="{{ url_for('student.profile') }}">اطلاعات تحصیلی</a>
         <a class="link-primary text-decoration-none" href="{{ url_for('student.courses') }}">دروس قابل اخذ</a>
         <a class="link-primary text-decoration-none" href="{{ url_for('student.planner') }}">برنامه‌ریز</a>
+        <a class="link-primary text-decoration-none" href="{{ url_for('student.help_page') }}">راهنما</a>
         <form method="post" action="{{ url_for('student.logout') }}">
           <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
           <button class="btn btn-outline-secondary btn-sm" type="submit">خروج</button>
@@ -61,7 +77,10 @@
       {% endif %}
     </div>
   </nav>
-  <main class="container pb-5">
+  <main class="{% block main_class %}container{% endblock %} pb-5">
+    {% if session.get('guest') %}
+    <div class="alert alert-secondary py-2" role="status">حالت مهمان: اطلاعات شما موقت است و با خروج یا بعد از ۲۴ ساعت پاک می‌شود.</div>
+    {% endif %}
     {% with messages = get_flashed_messages(with_categories=true) %}
       {% for category, message in messages %}
         <div class="alert alert-{{ category }}" role="alert">{{ message }}</div>
