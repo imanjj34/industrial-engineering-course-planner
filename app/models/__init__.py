@@ -158,3 +158,24 @@ class CourseEquivalent(db.Model):
     equivalent_codes = db.Column(db.String(80), nullable=False)
     name = db.Column(db.String(300), nullable=True)
     note = db.Column(db.String(300), nullable=True)
+
+
+class CourseAlternative(db.Model):
+    """Courses of one group are substitutes: passing any one is enough."""
+
+    __tablename__ = "course_alternatives"
+
+    id = db.Column(db.Integer, primary_key=True)
+    group_name = db.Column(db.String(200), nullable=False)
+    course_code = db.Column(db.String(7), db.ForeignKey("courses.code"), nullable=False)
+
+
+class SelectedCourse(db.Model):
+    """Courses the student picked and saved on the "available courses" page."""
+
+    __tablename__ = "selected_courses"
+
+    student_code = db.Column(
+        db.String(30), db.ForeignKey("students.student_code"), primary_key=True
+    )
+    course_code = db.Column(db.String(7), primary_key=True)

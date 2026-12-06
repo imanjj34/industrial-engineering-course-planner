@@ -245,3 +245,27 @@ def test_second_upload_replaces_the_previous_catalog(app, tmp_path):
         import_courses_workbook(_workbook_with_extra_sheets(tmp_path))
         import_courses_workbook(_workbook_with_extra_sheets(tmp_path))
         assert Course.query.count() == 2
+
+
+def test_alternative_groups_are_imported_and_need_two_courses(app, tmp_path):
+    import openpyxl
+
+    from app.models import CourseAlternative
+
+    path = _workbook_with_extra_sheets(tmp_path)
+    wb = openpyxl.load_workbook(path)
+    wb["دروس"].append(["3456789", "درس دوم", 2, 0, "عمومی", 1, None])
+    ws = wb.create_sheet("جایگزین‌ها")
+    ws.append(["نام گروه جایگزین", "کد درس"])
+    ws.append(["گروه الف", "1234567"])
+    ws.append(["گروه الف", "3456789"])
+    wb.save(path)
+    with app.app_context():
+        assert import_courses_workbook(path)["alternatives"] == 2
+        assert CourseAlternative.query.count() == 2
+
+    ws.append(["گروه تک", "2345678"])
+    wb.save(path)
+    with app.app_context():
+        with pytest.raises(ExcelImportError, match="حداقل دو درس"):
+            import_courses_workbook(path)

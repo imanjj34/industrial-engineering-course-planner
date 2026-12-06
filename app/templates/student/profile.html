@@ -1,112 +1,14 @@
 {% extends "student/base.html" %}
+{% import "student/_types.html" as types with context %}
 {% block title %}اطلاعات تحصیلی{% endblock %}
 {% block content %}
 <div class="row justify-content-center">
   <div class="col-12 col-lg-10">
-    <section class="card border-0 mb-4">
-      <div class="card-body p-4">
-        <h2 class="h5">ورود اطلاعات از PDF</h2>
-        <p class="text-secondary">فایل فقط در حافظه پردازش می‌شود و ذخیره نمی‌شود.</p>
-        <div class="row g-3">
-          <div class="col-12 col-md-6">
-            <form method="post" action="{{ url_for('student.preview_profile_import') }}"
-                  enctype="multipart/form-data">
-              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-              <input type="hidden" name="source" value="transcript">
-              <label class="form-label" for="transcript-pdf">کارنامه دانشجو</label>
-              <input class="form-control mb-2" id="transcript-pdf" name="pdf" type="file"
-                     accept=".pdf,application/pdf" required>
-              <button class="btn btn-outline-primary" type="submit">پیش‌نمایش کارنامه</button>
-            </form>
-          </div>
-          <div class="col-12 col-md-6">
-            <form method="post" action="{{ url_for('student.preview_profile_import') }}"
-                  enctype="multipart/form-data">
-              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-              <input type="hidden" name="source" value="preregistration">
-              <label class="form-label" for="preregistration-pdf">نتیجه ثبت‌نام مقدماتی</label>
-              <input class="form-control mb-2" id="preregistration-pdf" name="pdf" type="file"
-                     accept=".pdf,application/pdf" required>
-              <button class="btn btn-outline-primary" type="submit">پیش‌نمایش پیش‌ثبت‌نام</button>
-            </form>
-          </div>
-        </div>
-      </div>
-    </section>
-
-    {% if import_preview %}
-    <section class="card border-primary mb-4">
-      <div class="card-body p-4">
-        <h2 class="h5">پیش‌نمایش · منبع: {% if import_preview.source == "transcript" %}کارنامه دانشجو{% else %}نتیجه ثبت‌نام مقدماتی{% endif %}</h2>
-        {% if import_preview.source == "transcript" %}
-        <p>این‌ها را گذرانده‌ای و معدل ترم قبلت {{ "%.2f"|format(import_preview.gpa) }} است؛ درست است؟</p>
-        {% else %}
-        <p>این‌ها درس‌های پیش‌ثبت‌نامی هستند؛ درست است؟</p>
-        {% endif %}
-        <p class="text-secondary">
-          جمع واحد دروس: {{ import_preview.units }} · جمع اعلام‌شده در فایل: {{ import_preview.reported_units }}
-        </p>
-        {% if import_preview.warnings %}
-          {% for warning in import_preview.warnings %}
-          <div class="alert alert-warning" role="alert">{{ warning }}</div>
-          {% endfor %}
-        {% else %}
-          <div class="alert alert-success" role="status">جمع واحدها با مقدار اعلام‌شده در فایل مطابقت دارد.</div>
-        {% endif %}
-        {% if import_preview.unknown_codes %}
-        <div class="alert alert-info" role="status">
-          این کدها در فهرست ترم و جدول معادل‌ها نیستند و در محاسبه پیش‌نیازها تأثیری ندارند:
-          {{ import_preview.unknown_codes | join("، ") }}
-        </div>
-        {% endif %}
-        <form method="post" action="{{ url_for('student.confirm_profile_import') }}">
-          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-          <input type="hidden" name="source" value="{{ import_preview.source }}">
-          {% if import_preview.source == "transcript" %}
-          <input type="hidden" name="completed_terms" value="{{ import_preview.completed_terms or '' }}">
-          <input type="hidden" name="passed_units" value="{{ import_preview.reported_units }}">
-          {% endif %}
-          <div id="import-course-codes" class="row g-2 mb-3">
-            {% for code in import_preview.course_codes %}
-            <div class="col-12 col-sm-6 col-md-4 import-course-code">
-              <label class="form-label small">{{ import_preview.course_names.get(code, "درس خارج از فهرست ترم (کد قدیمی)") }}</label>
-              <input class="form-control" name="course_codes" value="{{ code }}" maxlength="7"
-                     inputmode="numeric" pattern="[0-9]{7}" aria-label="کد درس">
-            </div>
-            {% endfor %}
-            <div class="col-12 col-sm-6 col-md-4 import-course-code">
-              <label class="form-label small">افزودن کد درس</label>
-              <input class="form-control" name="course_codes" maxlength="7" inputmode="numeric"
-                     pattern="[0-9]{7}" aria-label="کد درس جدید">
-            </div>
-          </div>
-          <button class="btn btn-outline-secondary btn-sm mb-3" id="add-import-course-code"
-                  type="button">افزودن کد دیگر</button>
-          {% if import_preview.source == "transcript" %}
-          <div class="mb-3" style="max-width: 20rem">
-            <label class="form-label" for="import-previous-gpa">معدل ترم قبل</label>
-            <input class="form-control" id="import-previous-gpa" name="previous_gpa" type="number"
-                   min="0" max="20" step="0.01" value="{{ import_preview.gpa }}" required>
-          </div>
-          {% endif %}
-          <button class="btn btn-primary" type="submit">تأیید و ذخیره</button>
-          <a class="btn btn-link" href="{{ url_for('student.profile') }}">لغو</a>
-        </form>
-      </div>
-    </section>
-    <script>
-      document.getElementById("add-import-course-code").addEventListener("click", () => {
-        const container = document.getElementById("import-course-codes");
-        const field = document.createElement("div");
-        field.className = "col-12 col-sm-6 col-md-4 import-course-code";
-        field.innerHTML = '<label class="form-label small">کد درس</label>' +
-          '<input class="form-control" name="course_codes" maxlength="7" inputmode="numeric" ' +
-          'pattern="[0-9]{7}" aria-label="کد درس جدید">';
-        container.appendChild(field);
-      });
-    </script>
-    {% endif %}
-
+    <div class="alert alert-light border small" role="note">
+      می‌خواهید اطلاعات را از PDF گلستان وارد کنید؟ به صفحهٔ
+      <a href="{{ url_for('student.data_entry') }}">ورود اطلاعات</a> بروید.
+    </div>
+    {{ types.legend() }}
     <form method="post" action="{{ url_for('student.save_profile') }}">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <section class="card border-0 mb-4">
@@ -147,7 +49,7 @@
           <div class="d-flex flex-column flex-sm-row justify-content-between gap-3 mb-3">
             <div>
               <h2 class="h5 mb-1">دروس گذرانده</h2>
-              <p class="text-secondary mb-0">درس‌ها را با جستجو پیدا کنید یا همهٔ درس‌های یک ترم را انتخاب کنید.</p>
+              <p class="text-secondary mb-0">درس‌ها را با جستجو پیدا کنید یا همهٔ درس‌های یک گروه را یکجا انتخاب کنید.</p>
             </div>
             <div class="w-100 w-sm-auto" style="max-width: 24rem">
               <label class="visually-hidden" for="course-search">جستجوی درس</label>
@@ -155,36 +57,53 @@
             </div>
           </div>
           {% if grouped_courses %}
+          <div class="btn-group mb-3" role="group" aria-label="نحوهٔ نمایش دروس">
+            <input type="radio" class="btn-check" name="passed_view" id="view-term" value="term" autocomplete="off" checked>
+            <label class="btn btn-outline-primary btn-sm" for="view-term">بر اساس ترم پیشنهادی</label>
+            <input type="radio" class="btn-check" name="passed_view" id="view-type" value="type" autocomplete="off">
+            <label class="btn btn-outline-primary btn-sm" for="view-type">بر اساس نوع درس</label>
+          </div>
+
+          <div id="panel-term" data-panel="term">
             {% for term_number, courses in grouped_courses.items() %}
-            <fieldset class="border rounded-3 p-3 mb-3 course-term">
+            <fieldset class="border rounded-3 p-3 mb-3 course-group">
               <div class="d-flex align-items-center justify-content-between gap-3 mb-2">
                 <legend class="fs-6 fw-semibold mb-0">
                   {% if term_number is none %}ترم نامشخص{% else %}ترم {{ term_number }}{% endif %}
                 </legend>
                 <label class="form-check mb-0 text-nowrap">
-                  <input class="form-check-input term-select-all" type="checkbox">
+                  <input class="form-check-input group-select-all" type="checkbox">
                   <span class="form-check-label small">انتخاب همه</span>
                 </label>
               </div>
               <div class="row g-2">
-                {% for course in courses %}
-                <div class="col-12 col-sm-6 col-lg-4 course-item"
-                     data-search="{{ course.code }} {{ course.name }}">
-                  <label class="course-card form-check border rounded-3 p-3 d-flex gap-2">
-                    <input class="form-check-input mt-1 course-checkbox" type="checkbox"
-                           name="passed_course_codes" value="{{ course.code }}"
-                           {% if course.code in passed_codes %}checked{% endif %}>
-                    <span>
-                      <span class="d-block fw-semibold">{{ course.name }}</span>
-                      <span class="small text-secondary">{{ course.code }} · {{ course.total_units }} واحد</span>
-                    </span>
-                  </label>
-                </div>
-                {% endfor %}
+                {% for course in courses %}{{ types.course_option(course, course.code in passed_codes, false) }}{% endfor %}
               </div>
             </fieldset>
             {% endfor %}
-            <p class="text-secondary small d-none" id="no-search-results">درسی با این عبارت پیدا نشد.</p>
+          </div>
+
+          <div id="panel-type" data-panel="type" class="d-none">
+            {% for type_name, courses in type_groups.items() %}
+            {% set info = course_type_info(type_name) %}
+            <fieldset class="border rounded-3 p-3 mb-3 course-group">
+              <div class="d-flex align-items-center justify-content-between gap-3 mb-2">
+                <legend class="fs-6 fw-semibold mb-0">
+                  <span class="badge type-badge type-{{ info.css }}">{{ info.label }}</span>
+                  <span class="small text-secondary fw-normal">{{ info.hint }}</span>
+                </legend>
+                <label class="form-check mb-0 text-nowrap">
+                  <input class="form-check-input group-select-all" type="checkbox">
+                  <span class="form-check-label small">انتخاب همه</span>
+                </label>
+              </div>
+              <div class="row g-2">
+                {% for course in courses %}{{ types.course_option(course, course.code in passed_codes, true) }}{% endfor %}
+              </div>
+            </fieldset>
+            {% endfor %}
+          </div>
+          <p class="text-secondary small d-none" id="no-search-results">درسی با این عبارت پیدا نشد.</p>
           {% else %}
             <div class="alert alert-secondary mb-0">هنوز درسی برای انتخاب ثبت نشده است.</div>
           {% endif %}
@@ -195,29 +114,64 @@
   </div>
 </div>
 <script>
+  const panels = { term: document.getElementById("panel-term"), type: document.getElementById("panel-type") };
   const searchInput = document.getElementById("course-search");
-  if (searchInput) {
-    searchInput.addEventListener("input", () => {
-      const query = searchInput.value.trim().toLocaleLowerCase();
-      let visibleCourses = 0;
-      document.querySelectorAll(".course-term").forEach((term) => {
-        let visibleInTerm = 0;
-        term.querySelectorAll(".course-item").forEach((item) => {
+  const noResults = document.getElementById("no-search-results");
+
+  function activePanel() {
+    return document.getElementById("view-type")?.checked ? panels.type : panels.term;
+  }
+
+  function applySearch() {
+    const query = (searchInput ? searchInput.value : "").trim().toLocaleLowerCase();
+    let visibleInActive = 0;
+    Object.values(panels).forEach((panel) => {
+      if (!panel) return;
+      panel.querySelectorAll(".course-group").forEach((group) => {
+        let visibleInGroup = 0;
+        group.querySelectorAll(".course-item").forEach((item) => {
           const visible = item.dataset.search.toLocaleLowerCase().includes(query);
           item.classList.toggle("d-none", !visible);
-          visibleInTerm += Number(visible);
+          visibleInGroup += Number(visible);
         });
-        term.classList.toggle("d-none", visibleInTerm === 0);
-        visibleCourses += visibleInTerm;
+        group.classList.toggle("d-none", visibleInGroup === 0);
+        if (panel === activePanel()) visibleInActive += visibleInGroup;
       });
-      const noResults = document.getElementById("no-search-results");
-      if (noResults) noResults.classList.toggle("d-none", visibleCourses !== 0);
     });
+    if (noResults) noResults.classList.toggle("d-none", visibleInActive !== 0);
   }
-  document.querySelectorAll(".term-select-all").forEach((selectAll) => {
+
+  // Only the visible panel is submitted: the hidden one is disabled.
+  function showView(name) {
+    Object.entries(panels).forEach(([key, panel]) => {
+      if (!panel) return;
+      const active = key === name;
+      panel.classList.toggle("d-none", !active);
+      panel.querySelectorAll(".course-checkbox").forEach((box) => { box.disabled = !active; });
+    });
+    applySearch();
+  }
+
+  document.querySelectorAll('input[name="passed_view"]').forEach((radio) => {
+    radio.addEventListener("change", () => showView(radio.value));
+  });
+  if (searchInput) searchInput.addEventListener("input", applySearch);
+
+  // Keep both views in sync: a course is the same course in either grouping.
+  document.querySelectorAll(".course-checkbox").forEach((box) => {
+    box.addEventListener("change", () => {
+      document.querySelectorAll(`.course-checkbox[value="${box.value}"]`).forEach((other) => {
+        other.checked = box.checked;
+      });
+    });
+  });
+  document.querySelectorAll(".group-select-all").forEach((selectAll) => {
     selectAll.addEventListener("change", () => {
-      selectAll.closest(".course-term").querySelectorAll(".course-item:not(.d-none) .course-checkbox")
-        .forEach((course) => { course.checked = selectAll.checked; });
+      selectAll.closest(".course-group").querySelectorAll(".course-item:not(.d-none) .course-checkbox")
+        .forEach((course) => {
+          course.checked = selectAll.checked;
+          course.dispatchEvent(new Event("change"));
+        });
     });
   });
 </script>

@@ -479,10 +479,15 @@ def _row_units(row):
     So the two left-most single digits are practical then total (digits that
     belong to the course name or the row index lie further right).
     """
-    digits = [w for w in row if re.fullmatch(r"\d", w.text)]
+    # A long course name can overflow into the unit column and glue a letter
+    # to the digit (e.g. "3س"), so accept a single leading digit, not only a
+    # whole-word digit. Grades such as "5/5" contain "/" and are skipped.
+    digits = [
+        w for w in row if re.match(r"\d(?!\d)", w.text) and "/" not in w.text
+    ]
     if len(digits) < 2:
         return None
-    return int(digits[1].text)
+    return int(digits[1].text[0])
 
 
 def _summary_ints(page, label):

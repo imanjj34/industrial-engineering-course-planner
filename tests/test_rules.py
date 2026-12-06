@@ -133,3 +133,38 @@ def test_min_term_condition_and_unknown_values_do_not_block():
     allowed = available_courses(courses, [], set(), set(), conditions, current_term=6)
     unknown = available_courses(courses, [], set(), set(), conditions, current_term=None)
     assert not blocked.courses and allowed.courses and unknown.courses
+
+
+# ---- substitute (یکی از چند) course groups ----
+
+from app.services.rules import alternative_satisfied, alternative_warnings  # noqa: E402
+
+GROUP = [("تفسیر", "1238015"), ("تفسیر", "1238016")]
+
+
+def test_passing_one_course_of_a_group_satisfies_the_other():
+    assert alternative_satisfied({"1238016"}, GROUP) == {"1238015": "1238016"}
+    assert alternative_satisfied(set(), GROUP) == {}
+    assert alternative_satisfied({"1238015", "1238016"}, GROUP) == {}
+
+
+def test_available_courses_hides_the_substitute_with_a_clear_reason():
+    courses = [_course("1238015", 2), _course("1238016", 2), _course("3000001")]
+    result = available_courses(courses, [], {"1238016"}, set(), alternatives=GROUP)
+    assert [c["code"] for c in result.courses] == ["3000001"]
+    assert "جایگزین" in result.reasons["1238015"]
+
+
+def test_substitute_course_counts_as_a_prerequisite():
+    courses = [_course("1238015", 2), _course("3000001")]
+    deps = [{"course_code": "3000001", "related_code": "1238015", "type": "prereq"}]
+    blocked = available_courses(courses, deps, set(), set(), alternatives=GROUP)
+    allowed = available_courses(courses, deps, {"1238016"}, set(), alternatives=GROUP)
+    assert "3000001" not in [c["code"] for c in blocked.courses]
+    assert "3000001" in [c["code"] for c in allowed.courses]
+
+
+def test_selecting_both_courses_of_a_group_warns():
+    messages = alternative_warnings({"1238015", "1238016", "3000001"}, GROUP, {"1238015": "قرآن", "1238016": "نهج"})
+    assert len(messages) == 1 and "قرآن" in messages[0]
+    assert alternative_warnings({"1238015"}, GROUP) == []

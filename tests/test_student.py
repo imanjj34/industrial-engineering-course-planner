@@ -65,7 +65,7 @@ def test_student_login_validates_code_and_uses_a_fresh_secure_session(student_ap
 
     response = login(client, "۱۲۳۴۵۶۷۸")
     assert response.status_code == 302
-    assert response.location.endswith("/profile")
+    assert response.location.endswith("/home")
     assert "HttpOnly" in response.headers["Set-Cookie"]
     assert "SameSite=Lax" in response.headers["Set-Cookie"]
     with client.session_transaction() as browser_session:
@@ -127,7 +127,7 @@ def test_profile_requires_login_and_displays_courses_grouped_by_term(student_app
     assert "ترم 2".encode() in response.data
     assert "ترم نامشخص".encode() in response.data
     assert b'type="search"' in response.data
-    assert b'term-select-all' in response.data
+    assert b'group-select-all' in response.data
 
 
 def test_profile_saves_only_valid_gpa_and_passed_course_codes(student_app):
@@ -437,3 +437,199 @@ def test_existing_stage_two_database_gets_term_column_without_data_loss(tmp_path
             column["name"] for column in inspect(db.engine).get_columns("courses")
         }
         assert db.session.get(Course, "1234567").name == "ریاضی"
+
+
+def test_preview_names_old_codes_through_the_equivalents_sheet(student_app):
+    app = student_app
+    from app.blueprints.student.views import _preview_course_names
+    from app.extensions import db
+    from app.models import Course, CourseEquivalent
+
+    with app.app_context():
+        db.session.add_all([
+            Course(code="2214362", name="اقتصاد کلان", total_units=2, practical_units=0, course_type="اصلی"),
+            CourseEquivalent(course_code="2214362", equivalent_codes="2214342"),
+        ])
+        db.session.commit()
+        names = _preview_course_names(("2214362", "2214342", "9999999"))
+        assert names["2214362"] == "اقتصاد کلان"
+        assert names["2214342"] == "معادل «اقتصاد کلان»"
+        assert "9999999" not in names
+
+
+# ---- home / data entry / academic info are separate pages ----
+
+def _add_typed_courses(student_app):
+    with student_app.app_context():
+        db.session.add_all([
+            Course(code="1111111", name="ریاضی ۱", total_units=3, course_type="پایه", term_number=1),
+            Course(code="2222222", name="کنترل کیفیت", total_units=3, course_type="اصلی", term_number=5),
+            Course(code="3333333", name="مدیریت مالی", total_units=2, course_type="اختیاری"),
+        ])
+        db.session.commit()
+
+
+def test_home_requires_login_and_shows_summary_and_links(student_app):
+    client = student_app.test_client()
+    assert client.get("/home").status_code == 302
+    login(client)
+    response = client.get("/home")
+    assert response.status_code == 200
+    for target in ("/data", "/profile", "/courses", "/planner"):
+        assert f'href="{target}"'.encode() in response.data
+    assert "سقف واحد مجاز".encode() in response.data
+
+
+def test_data_entry_has_the_pdf_forms_and_profile_does_not(student_app):
+    client = student_app.test_client()
+    login(client)
+    data_page = client.get("/data")
+    profile_page = client.get("/profile")
+    assert data_page.status_code == 200 and profile_page.status_code == 200
+    assert b'name="pdf"' in data_page.data
+    assert b'name="pdf"' not in profile_page.data
+    assert b'name="previous_gpa"' in profile_page.data
+    assert b'name="previous_gpa"' not in data_page.data
+
+
+def test_passed_courses_can_be_listed_by_term_or_by_course_type(student_app):
+    _add_typed_courses(student_app)
+    client = student_app.test_client()
+    login(client)
+    with student_app.app_context():
+        db.session.add(PassedCourse(student_code="12345678", course_code="1111111"))
+        db.session.commit()
+    html = client.get("/profile").get_data(as_text=True)
+    assert 'id="view-term"' in html and 'id="view-type"' in html
+    assert 'id="panel-term"' in html and 'id="panel-type"' in html
+    # type view: grouped with colour classes, the same passed course is checked in both
+    assert "اجباری (اصلی)" in html and "type-main" in html and "type-elective" in html
+    assert html.count('value="1111111"\n           checked') == 2
+    # the hidden type panel is disabled so only one copy is submitted
+    type_panel = html[html.index('id="panel-type"'):]
+    assert "disabled" in type_panel
+
+
+def test_courses_page_does_not_list_passed_courses_as_unavailable(student_app):
+    from app.models import Dependency
+
+    _add_typed_courses(student_app)
+    client = student_app.test_client()
+    login(client)
+    with student_app.app_context():
+        db.session.add(PassedCourse(student_code="12345678", course_code="1111111"))
+        db.session.add(Dependency(course_code="2222222", related_code="3333333", type="prereq"))
+        db.session.commit()
+    html = client.get("/courses").get_data(as_text=True)
+    unavailable = html[html.index("درس‌های غیرقابل اخذ"):]
+    assert "ریاضی ۱" not in unavailable          # passed: hidden
+    assert "قبلاً گذرانده" not in unavailable.replace("که قبلاً گذرانده‌اید در این فهرست", "")
+    assert "کنترل کیفیت" in unavailable           # real reason is still shown
+    assert "راهنمای رنگ‌ها" in html
+
+
+def test_course_type_info_has_a_fallback():
+    from app.services.course_types import course_type_info
+
+    assert course_type_info("اصلی")["label"] == "اجباری (اصلی)"
+    assert course_type_info("ناشناخته")["css"] == "unknown"
+
+
+# ---- saved course selection, term groups, planner priority, live data ----
+
+def _term_courses(student_app):
+    from datetime import date, time
+
+    from app.models import Exam, Offering, Session
+
+    with student_app.app_context():
+        db.session.add_all([
+            Course(code="1111111", name="الف", total_units=3, course_type="اصلی", term_number=2),
+            Course(code="2222222", name="ب", total_units=3, course_type="اصلی", term_number=2),
+            Course(code="3333333", name="ج", total_units=2, course_type="اختیاری", term_number=4),
+        ])
+        db.session.flush()
+        for code, group, day, start, end in [
+            ("1111111", "01", "شنبه", time(8), time(10)),
+            ("2222222", "01", "شنبه", time(9), time(11)),
+            ("3333333", "01", "یکشنبه", time(8), time(10)),
+        ]:
+            offering = Offering(course_code=code, group_number=group, instructor="استاد")
+            db.session.add(offering)
+            db.session.flush()
+            db.session.add(Session(offering_id=offering.id, day=day, start_time=start, end_time=end))
+            db.session.add(Exam(offering_id=offering.id, date=date(2027, 1, 14),
+                                start_time=time(8), end_time=time(10)))
+        db.session.commit()
+
+
+def test_courses_page_groups_by_term_and_saves_the_selection(student_app):
+    from app.models import SelectedCourse
+
+    _term_courses(student_app)
+    client = student_app.test_client()
+    login(client)
+    html = client.get("/courses").get_data(as_text=True)
+    assert "ترم پیشنهادی 2" in html and "ترم پیشنهادی 4" in html
+    assert 'id="unit-count"' in html and "live-bar" in html
+
+    response = client.post(
+        "/courses",
+        data={"csrf_token": csrf_token(client, "/courses"), "course_codes": ["3333333"]},
+    )
+    assert response.status_code == 200
+    with student_app.app_context():
+        assert [r.course_code for r in SelectedCourse.query.all()] == ["3333333"]
+    # the saved choice is checked again on the next visit
+    again = client.get("/courses").get_data(as_text=True)
+    assert re.search(r'data-code="3333333"[^>]*checked', again, re.S)
+    assert not re.search(r'data-code="1111111"[^>]*checked', again, re.S)
+
+
+def test_invalid_course_submission_keeps_the_saved_selection(student_app):
+    from app.models import SelectedCourse
+
+    _term_courses(student_app)
+    client = student_app.test_client()
+    login(client)
+    token = csrf_token(client, "/courses")
+    client.post("/courses", data={"csrf_token": token, "course_codes": ["1111111"]})
+    client.post("/courses", data={"csrf_token": token, "course_codes": ["9999999"]})
+    with student_app.app_context():
+        assert [r.course_code for r in SelectedCourse.query.all()] == ["1111111"]
+
+
+def test_planner_lists_saved_courses_first_and_exposes_live_data(student_app):
+    import json
+
+    _term_courses(student_app)
+    client = student_app.test_client()
+    login(client)
+    client.post(
+        "/courses",
+        data={"csrf_token": csrf_token(client, "/courses"), "course_codes": ["3333333"]},
+    )
+    html = client.get("/planner").get_data(as_text=True)
+    names = [n.strip() for n in re.findall(r'<h3 class="h6 mb-1">([^<]+?)\s*<span', html)]
+    assert names[0] == "ج" and set(names) == {"ج", "الف", "ب"}   # saved course first
+    assert "درس‌های انتخاب‌شدهٔ شما" in html and 'id="tab-schedule"' in html
+    blob = re.search(r'<script type="application/json" id="planner-data">(.*?)</script>', html, re.S)
+    data = json.loads(blob.group(1))
+    assert data["days"][0] == "شنبه" and len(data["offerings"]) == 3
+    first = next(iter(data["offerings"].values()))
+    assert {"sessions", "exams", "css", "units", "group"} <= set(first)
+    assert first["exams"][0]["date_fa"] == "1405/10/24"          # 2027-01-14 in Jalali
+
+
+def test_home_shows_degree_progress_with_the_elective_requirement(student_app):
+    _term_courses(student_app)
+    client = student_app.test_client()
+    login(client)
+    with student_app.app_context():
+        db.session.add(PassedCourse(student_code="12345678", course_code="1111111"))
+        db.session.commit()
+    html = client.get("/home").get_data(as_text=True)
+    assert "پیشرفت تحصیلی" in html
+    assert "فقط 22 واحد اختیاری لازم است" in html
+    assert "3 از 6 واحد" in html            # mandatory: passed الف of الف+ب
+    assert "دروس اجباری باقی‌مانده" in html and "ب · 3 واحد" in html

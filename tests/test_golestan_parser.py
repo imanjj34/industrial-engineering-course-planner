@@ -201,3 +201,11 @@ def test_real_transcript_files_if_available():
     assert all(len(code) == 7 for code in parsed.course_codes)
     assert parsed.units == parsed.reported_units
     assert parsed.warnings == ()
+
+
+def test_transcript_units_survive_long_names_overflowing_into_the_unit_column():
+    row = _row(0, "2214353", total=3, practical=1)
+    row = [_Word(w.x, w.top, "3س") if w.x == 376 else w for w in row]  # glued "3" + name letter
+    pages = [_term_page([row], "15/50:", "15/50:", 3, 3)]
+    parsed = parse_transcript_term_pages(pages)
+    assert parsed.units == 3 and parsed.warnings == ()

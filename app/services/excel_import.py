@@ -10,6 +10,7 @@ import jdatetime
 
 from ..models import (
     Course,
+    CourseAlternative,
     CourseCondition,
     CourseEquivalent,
     Dependency,
@@ -26,6 +27,7 @@ SHEET_OFFERINGS = "ارائه‌ها"
 SHEET_EXAMS = "امتحان‌ها"
 SHEET_CONDITIONS = "شرایط‌خاص"
 SHEET_EQUIVALENTS = "معادل‌ها"
+SHEET_ALTERNATIVES = "جایگزین‌ها"
 _ZWNJ = "\u200c"
 
 _COLUMN_ALIASES = {
@@ -54,6 +56,7 @@ _COLUMN_ALIASES = {
     "condition_mandatory": ("الزام", "mandatory"),
     "equivalent_codes": ("کد درس معادل", "equivalent_codes", "equivalent"),
     "equivalent_name": ("نام درس معادل", "equivalent_name"),
+    "alternative_group": ("نام گروه جایگزین", "alternative_group"),
 }
 _COURSE_TYPES = {
     "عمومی": "عمومی",
@@ -127,6 +130,7 @@ def import_courses_workbook(source):
     exams = _read_exams(workbook, offerings, errors, warnings)
     conditions = _read_conditions(workbook, errors)
     equivalents = _read_equivalents(workbook, errors)
+    alternatives = _read_alternatives(workbook, errors)
     workbook.close()
 
     _validate_references(courses, dependencies, dependency_rows, errors)
@@ -142,13 +146,18 @@ def import_courses_workbook(source):
             _error(errors, SHEET_EQUIVALENTS, row_number,
                    f"کد درس {equivalent.course_code} در شیت دروس وجود ندارد.")
 
+    for alternative, row_number in alternatives:
+        if alternative.course_code not in course_codes:
+            _error(errors, SHEET_ALTERNATIVES, row_number,
+                   f"کد درس {alternative.course_code} در شیت دروس وجود ندارد.")
+
     if errors:
         raise ExcelImportError(errors)
 
     try:
         # The workbook is the full catalog of the term: replace the old one.
         for model in (Exam, Session, PreRegistered, Offering, Dependency,
-                      CourseCondition, CourseEquivalent, Course):
+                      CourseCondition, CourseEquivalent, CourseAlternative, Course):
             db.session.query(model).delete(synchronize_session=False)
         db.session.add_all(courses)
         db.session.add_all(dependencies)
@@ -163,6 +172,7 @@ def import_courses_workbook(source):
                 db.session.add(Exam(offering=offering, **item))
         db.session.add_all(condition for condition, _row in conditions)
         db.session.add_all(equivalent for equivalent, _row in equivalents)
+        db.session.add_all(alternative for alternative, _row in alternatives)
         db.session.commit()
     except Exception:
         db.session.rollback()
@@ -176,6 +186,7 @@ def import_courses_workbook(source):
         "exams": sum(len(item) for item in exams),
         "conditions": len(conditions),
         "equivalents": len(equivalents),
+        "alternatives": len(alternatives),
         "warnings": tuple(warnings),
     }
 
@@ -448,6 +459,36 @@ def _read_equivalents(workbook, errors):
                 ),
                 row_number,
             ))
+    return result
+
+
+def _read_alternatives(workbook, errors):
+    """Groups of substitute courses: passing any one satisfies the whole group."""
+    if SHEET_ALTERNATIVES not in workbook.sheetnames:
+        return []
+    rows = _read_rows(
+        workbook[SHEET_ALTERNATIVES], ("alternative_group", "course_code"), errors
+    )
+    members = {}
+    for row_number, values in rows:
+        group_name = _text(values.get("alternative_group"))
+        code = _normalize_code(values.get("course_code"))
+        if not group_name:
+            _error(errors, SHEET_ALTERNATIVES, row_number, "نام گروه جایگزین الزامی است.")
+        elif code is None:
+            _error(errors, SHEET_ALTERNATIVES, row_number, "کد درس باید دقیقاً ۷ رقم باشد.")
+        else:
+            members.setdefault(group_name, []).append((code, row_number))
+    result = []
+    for group_name, items in members.items():
+        if len({code for code, _row in items}) < 2:
+            _error(errors, SHEET_ALTERNATIVES, items[0][1],
+                   f"گروه «{group_name}» باید حداقل دو درس متفاوت داشته باشد.")
+            continue
+        for code, row_number in items:
+            result.append(
+                (CourseAlternative(group_name=group_name, course_code=code), row_number)
+            )
     return result
 
 

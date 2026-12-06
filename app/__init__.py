@@ -7,6 +7,7 @@ from werkzeug.security import generate_password_hash
 
 from .config import Config
 from .extensions import csrf, db, limiter
+from .services.course_types import TYPE_ORDER, course_type_info
 
 
 class MemoryOnlyRequest(Request):
@@ -47,6 +48,9 @@ def create_app(config_object=None):
         if app.config.get("AUTO_CREATE_TABLES", True):
             db.create_all()
 
+    app.jinja_env.globals.update(
+        course_type_info=course_type_info, course_type_order=TYPE_ORDER
+    )
     app.register_blueprint(student_bp)
     app.register_blueprint(admin_bp, url_prefix="/admin")
 

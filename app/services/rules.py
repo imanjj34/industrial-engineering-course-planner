@@ -35,6 +35,45 @@ def expand_passed(passed, equivalents):
     return passed_codes
 
 
+def alternative_satisfied(passed, alternatives):
+    """Courses not passed themselves but replaced by a passed group member.
+
+    ``alternatives`` holds (group_name, course_code) pairs. Returns
+    ``{course_code: passed_member_code}``.
+    """
+    passed_codes = set(passed)
+    groups = {}
+    for group_name, code in alternatives:
+        groups.setdefault(group_name, []).append(code)
+    satisfied = {}
+    for members in groups.values():
+        done = next((code for code in members if code in passed_codes), None)
+        if done is None:
+            continue
+        for code in members:
+            if code not in passed_codes:
+                satisfied[code] = done
+    return satisfied
+
+
+def alternative_warnings(selected_codes, alternatives, names=None):
+    """Messages for several courses of one substitute group in one selection."""
+    selected = set(selected_codes)
+    names = names or {}
+    groups = {}
+    for group_name, code in alternatives:
+        groups.setdefault(group_name, []).append(code)
+    messages = []
+    for members in groups.values():
+        chosen = [code for code in members if code in selected]
+        if len(chosen) > 1:
+            titles = "، ".join(names.get(code, code) for code in chosen)
+            messages.append(
+                f"فقط یکی از این دروس لازم است و هرکدام جایگزین دیگری است: {titles}."
+            )
+    return messages
+
+
 def available_courses(
     courses,
     deps,
@@ -43,11 +82,13 @@ def available_courses(
     conditions=(),
     passed_units=None,
     current_term=None,
+    alternatives=(),
 ):
     courses = list(courses)
     dependencies = list(deps)
     dependency_rows = list(_dependency_rows(dependencies))
-    passed_codes = set(passed)
+    alternative_by_code = alternative_satisfied(passed, alternatives)
+    passed_codes = set(passed) | set(alternative_by_code)
     preregistered = set(prereg)
     course_by_code = {_value(course, "code"): course for course in courses}
     reasons = {}
@@ -79,6 +120,12 @@ def available_courses(
             notes.setdefault(code, []).append("توصیه می‌شود: " + text)
 
     for code in course_by_code:
+        if code in alternative_by_code:
+            reasons[code] = (
+                f"درس جایگزین ({label(alternative_by_code[code])}) را گذرانده‌اید؛ "
+                "نیازی به این درس نیست."
+            )
+            continue
         if code in passed_codes:
             reasons[code] = "این درس را قبلاً گذرانده‌اید."
             continue
@@ -125,8 +172,13 @@ def available_courses(
     )
 
 
-def resolve_selection(selected, deps, passed):
+def resolve_selection(selected, deps, passed, names=None):
     selected = list(selected)
+    names = names or {}
+
+    def label(code):
+        return f"{names[code]} ({code})" if code in names else code
+
     dependencies = list(deps)
     dependency_rows = list(_dependency_rows(dependencies))
     passed_codes = set(passed)
@@ -154,7 +206,7 @@ def resolve_selection(selected, deps, passed):
             if missing:
                 related = missing[0]
                 reason = "حذف کردی" if related in selected_by_code else "انتخاب نکردی"
-                messages.append(f"چون {related} را {reason}، {code} هم حذف شد.")
+                messages.append(f"چون {label(related)} را {reason}، {label(code)} هم حذف شد.")
                 remaining.remove(code)
                 changed = True
 

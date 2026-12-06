@@ -1,0 +1,65 @@
+{% macro badge(course_type) -%}
+{% set info = course_type_info(course_type) -%}
+<span class="badge type-badge type-{{ info.css }}" title="{{ info.hint }}">{{ info.label }}</span>
+{%- endmacro %}
+
+{% macro legend() -%}
+<details class="card border-0 mb-4 type-legend">
+  <summary class="card-body py-3 px-4 fw-semibold">راهنمای رنگ‌ها و نوع درس‌ها</summary>
+  <div class="px-4 pb-3">
+    <ul class="list-unstyled mb-0 row g-2">
+      {% for name in course_type_order %}
+      {% set info = course_type_info(name) %}
+      <li class="col-12 col-md-6 d-flex align-items-start gap-2">
+        <span class="badge type-badge type-{{ info.css }} flex-shrink-0">{{ info.label }}</span>
+        <span class="small text-secondary">{{ info.hint }}</span>
+      </li>
+      {% endfor %}
+    </ul>
+  </div>
+</details>
+{%- endmacro %}
+
+{% macro course_option(course, checked, disabled) -%}
+{% set info = course_type_info(course.course_type) -%}
+<div class="col-12 col-sm-6 col-lg-4 course-item" data-search="{{ course.code }} {{ course.name }}">
+  <label class="course-card type-card type-{{ info.css }} form-check border rounded-3 p-3 d-flex gap-2">
+    <input class="form-check-input mt-1 course-checkbox" type="checkbox"
+           name="passed_course_codes" value="{{ course.code }}"
+           {% if checked %}checked{% endif %} {% if disabled %}disabled{% endif %}>
+    <span>
+      <span class="d-block fw-semibold">{{ course.name }}</span>
+      <span class="small text-secondary">{{ course.code }} · {{ course.total_units }} واحد</span>
+      <span class="d-block mt-1"><span class="badge type-badge type-{{ info.css }}">{{ info.label }}</span></span>
+    </span>
+  </label>
+</div>
+{%- endmacro %}
+
+{% macro eligible_option(course, selected, availability, coreq_map, course_lookup) -%}
+{% set info = course_type_info(course.course_type) -%}
+<div class="col-12 col-sm-6 col-lg-4">
+  <label class="course-card type-card type-{{ info.css }} form-check border rounded-3 p-3 d-flex gap-2">
+    <input class="form-check-input mt-1 course-checkbox" type="checkbox" name="course_codes"
+           value="{{ course.code }}" data-code="{{ course.code }}" data-name="{{ course.name }}"
+           data-units="{{ course.total_units }}" data-type="{{ course.course_type }}"
+           data-coreqs="{{ coreq_map.get(course.code, [])|join(' ') }}"
+           {% if selected %}checked{% endif %}>
+    <span>
+      <span class="d-block fw-semibold">{{ course.name }}</span>
+      <span class="small text-secondary">{{ course.code }} · {{ course.total_units }} واحد</span>
+      <span class="d-block mt-1">
+        {{ badge(course.course_type) }}
+        {% if course.code in availability.preregistered %}<span class="badge text-bg-primary">پیش‌ثبت‌نام‌شده</span>{% endif %}
+        {% if course.term_number %}<span class="badge text-bg-light border">ترم {{ course.term_number }}</span>{% endif %}
+      </span>
+      {% if coreq_map.get(course.code) %}
+      <span class="d-block small text-secondary mt-1">هم‌نیاز: {% for code in coreq_map[course.code] %}{{ course_lookup[code].name if code in course_lookup else code }}{% if not loop.last %}، {% endif %}{% endfor %}</span>
+      {% endif %}
+      {% for note in availability.notes.get(course.code, []) %}
+      <span class="d-block small text-warning-emphasis">{{ note }}</span>
+      {% endfor %}
+    </span>
+  </label>
+</div>
+{%- endmacro %}

@@ -14,14 +14,43 @@
     body { font-family: Vazirmatn, sans-serif; background: #f5f7fa; }
     .card { box-shadow: 0 0.15rem 0.6rem #172b4d12; }
     .course-card { min-height: 100%; }
+    /* course types: colour + label (never colour alone) */
+    .type-main { --tc: #b42318; --tb: #fef3f2; }
+    .type-base { --tc: #175cd3; --tb: #eff8ff; }
+    .type-general { --tc: #067647; --tb: #ecfdf3; }
+    .type-elective { --tc: #b54708; --tb: #fffaeb; }
+    .type-skill { --tc: #6941c6; --tb: #f4f3ff; }
+    .type-internship { --tc: #475467; --tb: #f2f4f7; }
+    .type-unknown { --tc: #475467; --tb: #ffffff; }
+    .type-badge { background: var(--tb); color: var(--tc); border: 1px solid var(--tc); font-weight: 500; }
+    .type-card { border-inline-start: 5px solid var(--tc) !important; background: var(--tb); }
+    .type-legend summary { cursor: pointer; }
+    /* weekly timeline: rows = days, columns = hours (right-to-left) */
+    .tl-wrap { overflow-x: auto; }
+    .tl { min-width: 54rem; border: 1px solid #e4e7ec; border-radius: .5rem; overflow: hidden; background: #fff; }
+    .tl-row { display: flex; border-top: 1px solid #e4e7ec; }
+    .tl-row:first-child { border-top: 0; }
+    .tl-label { flex: 0 0 5.5rem; padding: .5rem; font-weight: 600; background: #f9fafb; display: flex; align-items: center; }
+    .tl-track { position: relative; flex: 1; }
+    .tl-head .tl-track { display: flex; background: #f9fafb; }
+    .tl-hour { flex: 1; font-size: .75rem; color: #475467; padding: .35rem .25rem; border-inline-start: 1px solid #e4e7ec; }
+    .tl-cell { position: absolute; top: 0; bottom: 0; border-inline-start: 1px solid #eef0f3; }
+    .tl-block { position: absolute; overflow: hidden; border-radius: .4rem; padding: .2rem .4rem; font-size: .75rem;
+      line-height: 1.3; background: var(--tb); color: #1d2939; border: 1px solid var(--tc); border-inline-start-width: 4px; }
+    .tl-conflict { outline: 2px dashed #d92d20; outline-offset: 1px;
+      background-image: repeating-linear-gradient(45deg, transparent, transparent 6px, #d92d2026 6px, #d92d2026 12px); }
+    .live-bar { position: sticky; top: 0; z-index: 20; box-shadow: 0 0.25rem 0.75rem #172b4d1f; }
   </style>
 </head>
 <body>
   <nav class="navbar bg-white mb-4 shadow-sm">
     <div class="container">
-      <a class="navbar-brand fw-bold" href="{{ url_for('student.login') }}">انتخاب واحد دانشجو</a>
+      <a class="navbar-brand fw-bold" href="{{ url_for('student.home' if session.get('student_code') else 'student.login') }}">انتخاب واحد دانشجو</a>
       {% if session.get('student_code') %}
-      <div class="d-flex align-items-center gap-3">
+      <div class="d-flex flex-wrap align-items-center gap-2 gap-md-3">
+        <a class="link-primary text-decoration-none" href="{{ url_for('student.home') }}">صفحه اصلی</a>
+        <a class="link-primary text-decoration-none" href="{{ url_for('student.data_entry') }}">ورود اطلاعات</a>
+        <a class="link-primary text-decoration-none" href="{{ url_for('student.profile') }}">اطلاعات تحصیلی</a>
         <a class="link-primary text-decoration-none" href="{{ url_for('student.courses') }}">دروس قابل اخذ</a>
         <a class="link-primary text-decoration-none" href="{{ url_for('student.planner') }}">برنامه‌ریز</a>
         <form method="post" action="{{ url_for('student.logout') }}">
