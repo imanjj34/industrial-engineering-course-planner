@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>دسترسی ممکن نیست</title>
+  <style>
+    @font-face { font-family: Vazirmatn; src: url("{{ url_for('static', filename='fonts/Vazirmatn-Regular.woff2') }}") format("woff2"); }
+    body { font-family: Vazirmatn, sans-serif; background: #f4f6fb; color: #172b4d; margin: 0; display: grid; place-items: center; min-height: 100vh; }
+    main { background: #fff; max-width: 38rem; margin: 1rem; padding: 2rem; border-radius: .75rem; box-shadow: 0 .25rem 1rem #172b4d1f; }
+    code { direction: ltr; unicode-bidi: embed; background: #eef1f6; padding: .1rem .4rem; border-radius: .3rem; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>دسترسی ممکن نیست</h1>
+    {% if https_only %}
+    <p>پنل مدیریت فقط روی اتصال امن <strong>HTTPS</strong> (یا مستقیماً از خود سرور) در دسترس است، چون رمز ادمین نباید روی شبکه به‌صورت آشکار منتقل شود.</p>
+    <p>از این نشانی استفاده کنید: <code>{{ https_url }}</code></p>
+    {% else %}
+    <p>اجازهٔ دسترسی به این صفحه را ندارید.</p>
+    {% endif %}
+  </main>
+</body>
+</html>

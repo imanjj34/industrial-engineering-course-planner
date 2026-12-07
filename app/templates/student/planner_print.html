@@ -57,7 +57,7 @@
       <div class="muted">دانشجو: {{ student_code }} · {{ selected_offerings|length }} درس · {{ unit_count }} واحد (سقف مجاز {{ unit_limit }} واحد)
         {% if unit_count > unit_limit %}· <strong>بیش از سقف مجاز</strong>{% endif %}</div>
     </div>
-    <button type="button" onclick="document.fonts.ready.then(() => window.print())">چاپ / ذخیره به‌صورت PDF</button>
+    <button type="button" data-print>چاپ / ذخیره به‌صورت PDF</button>
   </header>
 
   {% if not selected_offerings %}
@@ -82,8 +82,10 @@
           <div class="tl-block type-{{ info.css }}{% if block.conflict %} tl-conflict{% endif %}"
                style="right: {{ block.right }}%; width: {{ block.width }}%; top: {{ block.top }}px; height: {{ block.height }}px"
                title="{{ block.course_name }} · گروه {{ block.group }} · {{ block.instructor }}">
-            <strong>{% if block.conflict %}⚠ {% endif %}{{ block.course_name }}</strong><br>
-            گروه {{ block.group }} · {{ block.start }} تا {{ block.end }}{% if block.parity %} (هفته {{ block.parity }}){% endif %}
+            <strong>{% if block.conflict %}⚠ {% endif %}{{ block.course_name }}</strong>
+            <div>گروه {{ block.group }}</div>
+            <div>{{ block.start }} تا {{ block.end }}</div>
+            {% if block.parity %}<div>هفته {{ block.parity }}</div>{% endif %}
           </div>
           {% endfor %}
         </div>
@@ -157,5 +159,6 @@
   </section>
   {% endif %}
   {% endif %}
+  <script src="{{ url_for('static', filename='js/common.js') }}"></script>
 </body>
 </html>

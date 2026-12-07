@@ -9,6 +9,7 @@ import jdatetime
 from flask import (
     current_app,
     flash,
+    jsonify,
     redirect,
     render_template,
     request,
@@ -80,6 +81,7 @@ def student_required(view):
 
 @student_bp.route("/", methods=("GET", "POST"))
 @limiter.limit("5 per minute", methods=("POST",))
+@limiter.limit("100 per day", methods=("POST",))
 def login():
     if request.method == "POST":
         student_code = _normalize_student_code(request.form.get("student_code", ""))
@@ -193,7 +195,24 @@ def home():
 @student_bp.get("/data")
 @student_required
 def data_entry():
-    return render_template("student/data_entry.html", import_preview=None)
+    return render_template(
+        "student/data_entry.html", import_preview=None, **_entered_data_summary()
+    )
+
+
+def _entered_data_summary():
+    """What the student has already entered, shown to avoid entering it twice."""
+    student = db.session.get(Student, session["student_code"])
+    code = student.student_code
+    return {
+        "student": student,
+        "passed_count": PassedCourse.query.filter_by(student_code=code).count(),
+        "prereg_count": (
+            PreRegistered.query.filter_by(student_code=code).count()
+            + PreRegisteredCourse.query.filter_by(student_code=code).count()
+        ),
+        "last_finished_term": (student.current_term - 1) if student.current_term else None,
+    }
 
 
 @student_bp.get("/profile")
@@ -292,7 +311,7 @@ def preview_profile_import():
         "course_names": _preview_course_names(parsed.course_codes, _chart_id(student)),
     }
     return render_template(
-        "student/data_entry.html", import_preview=import_preview
+        "student/data_entry.html", import_preview=import_preview, **_entered_data_summary()
     )
 
 
@@ -336,6 +355,7 @@ def confirm_profile_import():
             return redirect(url_for("student.data_entry"))
         student = db.session.get(Student, student_code)
         student.previous_gpa = gpa
+        student.transcript_at = datetime.utcnow()
         completed_terms = _parse_small_int(request.form.get("completed_terms"))
         student.current_term = completed_terms + 1 if completed_terms else None
         student.passed_units = _parse_small_int(request.form.get("passed_units"))
@@ -347,7 +367,9 @@ def confirm_profile_import():
             for code in sorted(course_codes)
         )
         flash("کد درس‌های گذرانده و معدل ذخیره شد.", "success")
+        _flash_next("مرحلهٔ بعد: بررسی اطلاعات تحصیلی", "student.profile")
     else:
+        db.session.get(Student, student_code).prereg_at = datetime.utcnow()
         PreRegisteredCourse.query.filter_by(student_code=student_code).delete(
             synchronize_session=False
         )
@@ -356,9 +378,10 @@ def confirm_profile_import():
             for code in sorted(course_codes)
         )
         flash("کد درس‌های پیش‌ثبت‌نامی ذخیره شد.", "success")
+        _flash_next("مرحلهٔ بعد: دروس قابل اخذ", "student.courses")
 
     db.session.commit()
-    return redirect(url_for("student.profile"))
+    return redirect(url_for("student.data_entry"))
 
 
 @student_bp.route("/courses", methods=("GET", "POST"))
@@ -422,6 +445,7 @@ def courses():
             for message in selection_messages:
                 flash(message, "warning")
             flash("انتخاب شما ذخیره شد و در برنامه‌ریز در اولویت نمایش است.", "success")
+            _flash_next("مرحلهٔ بعد: برنامه‌ریز", "student.planner")
     else:
         saved_codes = {
             row.course_code
@@ -543,8 +567,11 @@ def planner():
             offerings_by_course,
             instructors_by_course,
         )
+        wants_json = request.headers.get("X-Requested-With") == "fetch"
+        if selection is None and wants_json:
+            return jsonify(ok=False, error="انتخاب گروه یا استاد ترجیحی معتبر نیست."), 400
         if selection is None:
-            flash("انتخاب گروه یا استاد ترجیحی معتبر نیست؛ پیش‌نویس ذخیره نشد.", "danger")
+            flash("انتخاب گروه یا استاد ترجیحی معتبر نیست؛ برنامه ذخیره نشد.", "danger")
             return _render_planner(
                 offerings_by_course,
                 offering_data,
@@ -576,10 +603,6 @@ def planner():
             for offering_id in selection
             if offering_data[offering_id]["course_code"] in resolved_codes
         ]
-        if selection_messages:
-            for message in selection_messages:
-                flash(message, "warning")
-
         if draft is None:
             draft = DraftPlan(student_code=student_code, name="پیش‌نویس")
             db.session.add(draft)
@@ -590,7 +613,13 @@ def planner():
         db.session.commit()
         selected_ids = selection
         preferred_instructors = preferences
-        flash("پیش‌نویس برنامه ذخیره شد.", "success")
+        if wants_json:                       # silent autosave from planner.js
+            return jsonify(ok=True, saved=len(selection), messages=list(selection_messages))
+        for message in selection_messages:
+            flash(message, "warning")
+        if request.form.get("after") == "print":
+            return redirect(url_for("student.planner_print"))
+        flash("برنامه ذخیره شد.", "success")
 
     return _render_planner(
         offerings_by_course,
@@ -691,31 +720,23 @@ def choose_chart():
 @student_required
 def save_profile():
     student = db.session.get(Student, session["student_code"])
-    completed_previous_term = request.form.get("completed_previous_term")
-    if completed_previous_term not in {"yes", "no"}:
-        flash("مشخص کنید آیا ترمی را به پایان رسانده‌اید.", "danger")
+    gpa = _parse_gpa(request.form.get("previous_gpa", ""))
+    if gpa is None or not 0 <= gpa <= 20:
+        flash("معدل ترم قبل باید عددی بین ۰ تا ۲۰ باشد.", "danger")
+        return redirect(url_for("student.profile"))
+    course_codes = set(request.form.getlist("passed_course_codes"))
+    known_codes = {
+        code
+        for (code,) in db.session.query(Course.code).filter(
+            Course.chart_id == _chart_id(student), Course.code.in_(course_codes)
+        )
+    }
+    if len(known_codes) != len(course_codes):
+        flash("یک یا چند کد درس انتخاب‌شده معتبر نیست.", "danger")
         return redirect(url_for("student.profile"))
 
-    if completed_previous_term == "yes":
-        gpa = _parse_gpa(request.form.get("previous_gpa", ""))
-        if gpa is None or not 0 <= gpa <= 20:
-            flash("معدل ترم قبل باید عددی بین ۰ تا ۲۰ باشد.", "danger")
-            return redirect(url_for("student.profile"))
-        course_codes = set(request.form.getlist("passed_course_codes"))
-        known_codes = {
-            code
-            for (code,) in db.session.query(Course.code).filter(
-                Course.chart_id == _chart_id(student), Course.code.in_(course_codes)
-            )
-        }
-        if len(known_codes) != len(course_codes):
-            flash("یک یا چند کد درس انتخاب‌شده معتبر نیست.", "danger")
-            return redirect(url_for("student.profile"))
-    else:
-        gpa = None
-        course_codes = set()
-
     student.previous_gpa = gpa
+    student.profile_at = datetime.utcnow()
     PassedCourse.query.filter_by(student_code=student.student_code).delete(
         synchronize_session=False
     )
@@ -724,11 +745,8 @@ def save_profile():
         for code in sorted(course_codes)
     )
     db.session.commit()
-
-    if completed_previous_term == "no":
-        flash("انتخاب واحد از ترم دوم شروع می‌شود", "info")
-    else:
-        flash("اطلاعات دروس گذرانده و معدل ذخیره شد.", "success")
+    flash("اطلاعات دروس گذرانده و معدل ذخیره شد.", "success")
+    _flash_next("مرحلهٔ بعد: دروس قابل اخذ", "student.courses")
     return redirect(url_for("student.profile"))
 
 
@@ -740,6 +758,11 @@ def logout():
     session.clear()
     flash("از حساب دانشجویی خارج شدید.", "success")
     return redirect(url_for("student.login"))
+
+
+def _flash_next(label, endpoint):
+    """Success bar with a button to the next step (rendered by base.html)."""
+    flash(f"{label}||{url_for(endpoint)}", "next")
 
 
 def _chart_id(student):

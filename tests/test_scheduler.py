@@ -184,7 +184,9 @@ def test_planner_saves_groups_and_preferences_even_with_conflict_warnings(schedu
     page = client.get("/planner")
     assert page.status_code == 200
     assert "استاد الف".encode() in page.data
-    assert "استاد ترجیحی این درس".encode() in page.data
+    assert "فقط یک گروه".encode() in page.data            # single-group courses are an on/off switch
+    assert b'type="checkbox" role="switch"' in page.data
+    assert "استاد ترجیحی این درس".encode() not in page.data  # nothing to choose between
     assert "شنبه".encode() in page.data
 
     saved = client.post(
@@ -193,30 +195,25 @@ def test_planner_saves_groups_and_preferences_even_with_conflict_warnings(schedu
             "csrf_token": _csrf_token(client),
             "offering_1234567": str(ids[0]),
             "offering_2345678": str(ids[1]),
-            "preferred_1234567": "استاد الف",
-            "preferred_2345678": "استاد ب",
         },
         follow_redirects=True,
     )
     assert saved.status_code == 200
     assert "هشدارهای تداخل".encode() in saved.data
     assert "از سقف واحد بیشتر است".encode() in saved.data
-    assert "پیش‌نویس برنامه ذخیره شد".encode() in saved.data
+    assert "برنامه ذخیره شد".encode() in saved.data
     with scheduler_app.app_context():
         draft = DraftPlan.query.one()
         assert draft.plan_data == {
             "offering_ids": list(ids),
-            "preferred_instructors": {
-                "1234567": "استاد الف",
-                "2345678": "استاد ب",
-            },
+            "preferred_instructors": {},
         }
 
     printable = client.get("/planner/print")
     assert printable.status_code == 200
     assert b'<html lang="fa" dir="rtl">' in printable.data
     assert b"Vazirmatn-Regular.woff2" in printable.data
-    assert b"window.print()" in printable.data
+    assert b"data-print" in printable.data and b"js/common.js" in printable.data
     assert "تداخل".encode() in printable.data
     assert "امتحان".encode() in printable.data
 
@@ -281,3 +278,82 @@ def test_exam_conflict_dates_are_shown_in_jalali_on_the_planner_pages():
     from app.services.scheduler import to_jalali
 
     assert to_jalali(date(2027, 1, 14)) == "1405/10/24"
+
+
+# ---- planner UI contract: switches, autosave, save+print, bar placement ----
+
+def _two_group_course(app):
+    from app.models import Offering, Session
+
+    with app.app_context():
+        db.session.add(Course(code="7777777", name="دو گروهی", total_units=3, course_type="اصلی", term_number=1))
+        db.session.flush()
+        ids = []
+        for group, instructor, day in (("01", "استاد یک", "شنبه"), ("02", "استاد دو", "دوشنبه")):
+            offering = Offering(course_code="7777777", group_number=group, instructor=instructor)
+            db.session.add(offering)
+            db.session.flush()
+            db.session.add(Session(offering_id=offering.id, day=day, start_time=time(8), end_time=time(10)))
+            ids.append(offering.id)
+        db.session.commit()
+    return ids
+
+
+def test_multi_group_courses_get_a_menu_and_a_per_course_clash_filter(scheduler_app):
+    _two_group_course(scheduler_app)
+    client = scheduler_app.test_client()
+    _login(client)
+    html = client.get("/planner").get_data(as_text=True)
+    card = html[html.index('data-course="7777777"'):]
+    card = card[:card.index("</section>")]
+    assert 'class="group-menu' in card and "course-hide-conflicts" in card
+    assert "استاد ترجیحی این درس" in card and 'type="radio"' in card
+    assert 'role="switch"' not in card
+    assert 'id="clear-filters"' in html and "حذف همهٔ فیلترها" in html
+
+
+def test_bar_is_in_the_schedule_column_and_print_saves(scheduler_app):
+    _two_group_course(scheduler_app)
+    client = scheduler_app.test_client()
+    _login(client)
+    html = client.get("/planner").get_data(as_text=True)
+    assert "ذخیره پیش‌نویس" not in html and "ذخیره و چاپ" in html
+    assert html.index('id="panel-schedule"') < html.index('id="unit-count"') < html.index('id="timeline"')
+    assert 'id="schedule-empty"' not in html and "هنوز گروهی انتخاب نشده است" not in html
+
+
+def test_saving_with_the_print_button_redirects_to_the_print_page(scheduler_app):
+    ids = _two_group_course(scheduler_app)
+    client = scheduler_app.test_client()
+    _login(client)
+    response = client.post(
+        "/planner",
+        data={"csrf_token": _csrf_token(client), "offering_7777777": str(ids[1]), "after": "print"},
+    )
+    assert response.status_code == 302 and response.location.endswith("/planner/print")
+    with scheduler_app.app_context():
+        assert DraftPlan.query.one().plan_data["offering_ids"] == [ids[1]]
+    assert "دو گروهی".encode() in client.get("/planner/print").data
+
+
+def test_autosave_returns_json_and_leaves_no_flash_message_behind(scheduler_app):
+    ids = _two_group_course(scheduler_app)
+    client = scheduler_app.test_client()
+    _login(client)
+    token = _csrf_token(client)
+    ok = client.post(
+        "/planner",
+        data={"csrf_token": token, "offering_7777777": str(ids[0])},
+        headers={"X-Requested-With": "fetch"},
+    )
+    assert ok.status_code == 200 and ok.get_json()["ok"] is True and ok.get_json()["saved"] == 1
+    bad = client.post(
+        "/planner",
+        data={"csrf_token": token, "offering_7777777": "999999"},
+        headers={"X-Requested-With": "fetch"},
+    )
+    assert bad.status_code == 400 and bad.get_json()["ok"] is False
+    page = client.get("/planner").get_data(as_text=True)
+    assert "پیش‌نویس" not in page and "ذخیره نشد" not in page          # nothing queued for the next page
+    with scheduler_app.app_context():
+        assert DraftPlan.query.one().plan_data["offering_ids"] == [ids[0]]

@@ -1,6 +1,6 @@
 from datetime import time
 
-from app.services.scheduler import build_timeline, display_parity
+from app.services.scheduler import TIMELINE_LANE_HEIGHT, build_timeline, display_parity
 
 
 def offering(name, day, start, end, parity=None, code="1000001"):
@@ -36,8 +36,17 @@ def test_clashing_sessions_are_flagged_and_stacked_in_lanes():
                                offering("ب", "شنبه", time(9), time(11), code="2")])
     blocks = row(timeline, "شنبه")["blocks"]
     assert all(block["conflict"] for block in blocks)
-    assert {block["top"] for block in blocks} == {2, 58}
-    assert row(timeline, "شنبه")["height"] == 112
+    lane = TIMELINE_LANE_HEIGHT
+    assert {block["top"] for block in blocks} == {2, lane + 2}
+    assert row(timeline, "شنبه")["height"] == 2 * lane
+
+
+def test_row_height_grows_so_a_long_course_name_is_never_cut_off():
+    name = "نرم‌افزارهای محاسباتی در مهندسی صنایع و سیستم‌ها"          # long name, 1-hour block
+    long_row = row(build_timeline([offering(name, "شنبه", time(8), time(9), "even")]), "شنبه")
+    short_row = row(build_timeline([offering("ریاضی", "شنبه", time(8), time(10))]), "شنبه")
+    assert long_row["height"] > short_row["height"] >= TIMELINE_LANE_HEIGHT
+    assert long_row["blocks"][0]["height"] == long_row["height"] - 4
 
 
 def test_touching_sessions_and_different_weeks_do_not_clash():

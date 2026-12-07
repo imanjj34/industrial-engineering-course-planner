@@ -113,6 +113,10 @@ class Student(db.Model):
     chart_id = db.Column(db.Integer, nullable=True)
     is_guest = db.Column(db.Boolean, nullable=False, default=False)
     created_at = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
+    # when each kind of information was last entered (UTC), to avoid re-entering it
+    transcript_at = db.Column(db.DateTime, nullable=True)
+    prereg_at = db.Column(db.DateTime, nullable=True)
+    profile_at = db.Column(db.DateTime, nullable=True)
 
 
 class PassedCourse(db.Model):

@@ -58,7 +58,7 @@
                 <td><bdi>{{ row.chart.updated_at.strftime("%Y-%m-%d %H:%M") }}</bdi></td>
                 <td>
                   <form method="post" action="{{ url_for('admin.delete_chart', chart_id=row.chart.id) }}"
-                        onsubmit="return confirm('این چارت و همهٔ دروس و گروه‌هایش حذف شود؟')">
+                        data-confirm="این چارت و همهٔ دروس و گروه‌هایش حذف شود؟">
                     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                     <button class="btn btn-outline-danger btn-sm" type="submit">حذف</button>
                   </form>

@@ -192,21 +192,67 @@ def test_profile_saves_only_valid_gpa_and_passed_course_codes(student_app):
     with student_app.app_context():
         assert db.session.get(Student, "12345678").previous_gpa == 20
 
-    no_term = client.post(
+    # the GPA is always required now (course selection starts from the second term)
+    missing = client.post(
         "/profile",
-        data={
-            "csrf_token": csrf_token(client, "/profile"),
-            "completed_previous_term": "no",
-            "previous_gpa": "10",
-            "passed_course_codes": ["2345678"],
-        },
+        data={"csrf_token": csrf_token(client, "/profile"), "previous_gpa": "",
+              "passed_course_codes": ["2345678"]},
         follow_redirects=True,
     )
-    assert "انتخاب واحد از ترم دوم شروع می‌شود".encode() in no_term.data
+    assert "بین ۰ تا ۲۰".encode() in missing.data
     with student_app.app_context():
-        assert db.session.get(Student, "12345678").previous_gpa is None
-        assert PassedCourse.query.count() == 0
+        assert db.session.get(Student, "12345678").previous_gpa == 20      # unchanged
+        assert [row.course_code for row in PassedCourse.query.all()] == ["1234567"]
+        assert db.session.get(Student, "12345678").profile_at is not None
 
+
+def test_profile_page_no_longer_asks_whether_a_term_was_finished(student_app):
+    client = student_app.test_client()
+    login(client)
+    html = client.get("/profile").get_data(as_text=True)
+    assert "completed_previous_term" not in html and "ترمی را به پایان رسانده" not in html
+
+
+def test_saving_shows_a_next_step_button_in_the_status_bar(student_app):
+    client = student_app.test_client()
+    login(client)
+    with student_app.app_context():
+        db.session.add(Course(code="1234567", name="ریاضی", total_units=3, course_type="پایه"))
+        db.session.commit()
+    saved = client.post(
+        "/profile",
+        data={"csrf_token": csrf_token(client, "/profile"), "previous_gpa": "17", "passed_course_codes": ["1234567"]},
+        follow_redirects=True,
+    ).get_data(as_text=True)
+    assert 'href="/courses"' in saved and "مرحلهٔ بعد: دروس قابل اخذ" in saved
+    failed = client.post(
+        "/profile",
+        data={"csrf_token": csrf_token(client, "/profile"), "previous_gpa": "99"},
+        follow_redirects=True,
+    ).get_data(as_text=True)
+    assert "مرحلهٔ بعد" not in failed             # only a successful save offers the next step
+
+
+def test_pdf_hint_is_hidden_after_a_golestan_import_and_data_page_shows_the_summary(student_app):
+    from datetime import datetime
+
+    client = student_app.test_client()
+    login(client)
+    assert "می‌خواهید اطلاعات را از PDF گلستان وارد کنید" in client.get("/profile").get_data(as_text=True)
+    assert "اطلاعات واردشدهٔ شما" not in client.get("/data").get_data(as_text=True)
+    with student_app.app_context():
+        student = db.session.get(Student, "12345678")
+        student.transcript_at = datetime(2026, 12, 7, 10, 10)     # 13:40 in Iran (UTC+03:30)
+        student.previous_gpa = 17.09
+        student.current_term = 5
+        db.session.add(PassedCourse(student_code="12345678", course_code="1234567"))
+        db.session.commit()
+    profile = client.get("/profile").get_data(as_text=True)
+    assert "می‌خواهید اطلاعات را از PDF گلستان وارد کنید" not in profile
+    data = client.get("/data").get_data(as_text=True)
+    assert "اطلاعات واردشدهٔ شما" in data
+    assert "1405/09/16 13:40" in data                # last update (Jalali, Tehran time)
+    assert "1 درس گذرانده" in data and "ترم 4" in data and "17.09" in data
 
 def test_profile_rejects_unknown_passed_course_codes_without_overwriting_data(
     student_app,

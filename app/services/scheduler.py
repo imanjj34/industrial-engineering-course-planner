@@ -16,7 +16,10 @@ _DAY_NAMES = {
 _PARITY_LABELS = {"even": "زوج", "odd": "فرد"}
 
 TIMELINE_DAYS = ("شنبه", "یکشنبه", "دوشنبه", "سه‌شنبه", "چهارشنبه", "پنجشنبه")
-TIMELINE_LANE_HEIGHT = 56
+TIMELINE_LANE_HEIGHT = 76          # minimum lane height in px
+_HOUR_WIDTH_PX = 72                # assumed width of one hour column (print)
+_LINE_PX = 15
+
 
 
 def to_jalali(value):
@@ -24,6 +27,17 @@ def to_jalali(value):
     import jdatetime
 
     return jdatetime.date.fromgregorian(date=value).strftime("%Y/%m/%d")
+
+
+def to_jalali_datetime(value, utc_offset_minutes=210):
+    """Jalali ``YYYY/MM/DD HH:MM`` of a naive UTC datetime (Iran: UTC+03:30)."""
+    import jdatetime
+    from datetime import timedelta
+
+    if value is None:
+        return ""
+    local = value + timedelta(minutes=utc_offset_minutes)
+    return jdatetime.datetime.fromgregorian(datetime=local).strftime("%Y/%m/%d %H:%M")
 
 
 def display_parity(parity):
@@ -229,9 +243,21 @@ def build_timeline(offerings, days=TIMELINE_DAYS):
 
     result_rows = []
     for row in rows.values():
+        items = sorted(row["items"], key=lambda e: (e["start"], e["end"]))
+        lane_height = max(
+            [TIMELINE_LANE_HEIGHT]
+            + [
+                needed_height(
+                    _value(item["offering"], "course_name"),
+                    item["end"] - item["start"],
+                    bool(item["parity"]),
+                )
+                for item in items
+            ]
+        )
         lane_ends = []
         blocks = []
-        for item in sorted(row["items"], key=lambda e: (e["start"], e["end"])):
+        for item in items:
             lane = next((n for n, end in enumerate(lane_ends) if end <= item["start"]), None)
             if lane is None:
                 lane = len(lane_ends)
@@ -250,8 +276,8 @@ def build_timeline(offerings, days=TIMELINE_DAYS):
                     "parity": display_parity(item["parity"]),
                     "right": round((item["start"] - axis_from) / span * 100, 3),
                     "width": round((item["end"] - item["start"]) / span * 100, 3),
-                    "top": lane * TIMELINE_LANE_HEIGHT + 2,
-                    "height": TIMELINE_LANE_HEIGHT - 4,
+                    "top": lane * lane_height + 2,
+                    "height": lane_height - 4,
                     "conflict": (id(offering), item["index"]) in conflicted,
                 }
             )
@@ -259,7 +285,7 @@ def build_timeline(offerings, days=TIMELINE_DAYS):
             {
                 "label": row["label"],
                 "blocks": blocks,
-                "height": max(1, len(lane_ends)) * TIMELINE_LANE_HEIGHT,
+                "height": max(1, len(lane_ends)) * lane_height,
             }
         )
     return {
@@ -267,6 +293,14 @@ def build_timeline(offerings, days=TIMELINE_DAYS):
         "rows": result_rows,
         "has_blocks": bool(entries),
     }
+
+
+def needed_height(name, minutes, has_parity, hour_width=_HOUR_WIDTH_PX):
+    """Pixels a block needs to show its full text (name wraps, then 2-3 lines)."""
+    width = max(30, minutes / 60 * hour_width - 14)
+    per_line = max(4, int(width / 6.2))
+    lines = -(-len(name) // per_line) + 2 + (1 if has_parity else 0)
+    return lines * _LINE_PX + 10
 
 
 def _minutes(value):

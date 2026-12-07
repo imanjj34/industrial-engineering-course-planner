@@ -39,11 +39,16 @@
       </div>
     </section>
 
+    {% if student.transcript_at %}
+    <p class="small text-secondary">آخرین به‌روزرسانی از کارنامه گلستان: <bdi>{{ jalali_datetime(student.transcript_at) }}</bdi>
+      (<a href="{{ url_for('student.data_entry') }}">ورود اطلاعات</a>)</p>
+    {% else %}
     <div class="alert alert-light border small" role="note">
       می‌خواهید اطلاعات را از PDF گلستان وارد کنید؟ به صفحهٔ
       <a href="{{ url_for('student.data_entry') }}">ورود اطلاعات</a> بروید
       (<a href="{{ url_for('student.help_page') }}">راهنمای دریافت از گلستان</a>).
     </div>
+    {% endif %}
     {{ types.legend() }}
 
     <form method="post" id="profile-form" action="{{ url_for('student.save_profile') }}">
@@ -120,30 +125,15 @@
       <section class="card border-0 mb-4">
         <div class="card-body p-4">
           <h2 class="h5 mb-3">اطلاعات تحصیلی (معدل)</h2>
-          <fieldset class="mb-4">
-            <legend class="fs-6 fw-semibold">آیا ترمی را به پایان رسانده‌اید؟</legend>
-            <div class="d-flex flex-column flex-sm-row gap-3">
-              <label class="form-check">
-                <input class="form-check-input" type="radio" name="completed_previous_term" value="yes"
-                       {% if student.previous_gpa is not none %}checked{% endif %} required>
-                <span class="form-check-label">بله، ترم قبل را گذرانده‌ام</span>
-              </label>
-              <label class="form-check">
-                <input class="form-check-input" type="radio" name="completed_previous_term" value="no"
-                       required>
-                <span class="form-check-label">خیر، هنوز هیچ ترمی را تمام نکرده‌ام</span>
-              </label>
-            </div>
-          </fieldset>
           <div class="row g-3 align-items-end">
             <div class="col-12 col-sm-6 col-md-4">
               <label class="form-label" for="previous_gpa">معدل ترم قبل</label>
               <input class="form-control" id="previous_gpa" name="previous_gpa" type="number"
                      min="0" max="20" step="0.01" inputmode="decimal"
-                     value="{{ student.previous_gpa if student.previous_gpa is not none else '' }}">
+                     value="{{ student.previous_gpa if student.previous_gpa is not none else '' }}" required>
             </div>
             <div class="col-12 col-md">
-              <p class="form-text mb-2">معدل باید بین ۰ تا ۲۰ باشد. اگر هنوز ترمی نگذرانده‌اید، گزینهٔ «خیر» را انتخاب کنید.</p>
+              <p class="form-text mb-2">معدل باید بین ۰ تا ۲۰ باشد. انتخاب واحد از ترم دوم به بعد ممکن است؛ معدل ترم قبل سقف واحد شما را تعیین می‌کند.</p>
             </div>
           </div>
         </div>
@@ -165,7 +155,7 @@
         <ul class="list-unstyled small mb-3" id="side-rows">
           {% for key in ["عمومی", "پایه", "اصلی", "اختیاری"] %}
           {% set info = course_type_info(key) %}
-          <li class="mb-2" data-type-row="{{ key }}">
+          <li class="mb-2 type-{{ info.css }}" data-type-row="{{ key }}">
             <div class="d-flex justify-content-between align-items-center">
               <span class="badge type-badge type-{{ info.css }}">{{ info.label }}</span>
               <span><span class="side-count">0</span> از {{ side_totals.get(key, 0) }}</span>
@@ -189,7 +179,7 @@
   </aside>
 </div>
 {% if chart %}{% endif %}
-<script>
+<script nonce="{{ csp_nonce() }}">
   const panels = { term: document.getElementById("panel-term"), type: document.getElementById("panel-type") };
   const searchInput = document.getElementById("course-search");
   const noResults = document.getElementById("no-search-results");

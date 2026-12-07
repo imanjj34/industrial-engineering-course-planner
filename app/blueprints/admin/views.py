@@ -1,5 +1,6 @@
 import re
 from functools import wraps
+import hmac
 from pathlib import Path
 
 from flask import (
@@ -57,17 +58,19 @@ def admin_required(view):
 
 @admin_bp.route("/login", methods=("GET", "POST"))
 @limiter.limit("5 per minute", methods=("POST",))
+@limiter.limit("30 per hour", methods=("POST",))
 def login():
     if request.method == "POST":
         username = request.form.get("username", "")
         password = request.form.get("password", "")
         password_hash = current_app.config.get("ADMIN_PASSWORD_HASH")
 
-        if (
-            username == current_app.config.get("ADMIN_USERNAME")
-            and password_hash
-            and check_password_hash(password_hash, password)
-        ):
+        expected = current_app.config.get("ADMIN_USERNAME") or ""
+        # both checks always run, in constant time, so neither the user name
+        # nor the password can be guessed from response timing
+        name_ok = hmac.compare_digest(username.encode("utf-8"), expected.encode("utf-8"))
+        password_ok = bool(password_hash) and check_password_hash(password_hash, password)
+        if name_ok and password_ok:
             session.clear()
             session["admin_authenticated"] = True
             flash("با موفقیت وارد شدید.", "success")

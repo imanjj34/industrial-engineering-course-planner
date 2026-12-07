@@ -8,7 +8,9 @@
   const data = JSON.parse(dataEl.textContent);
   const offerings = data.offerings;
   const form = document.getElementById("planner-form");
-  const LANE_HEIGHT = 56;
+  const MIN_LANE_HEIGHT = 76;     // px; rows grow when a block needs more room
+  const HOUR_PX = 88;             // 5.5rem per hour column
+  const LINE_PX = 15;
 
   const dayKey = (day) => day.replace(/[\u200c\s]/g, "");
   const toMinutes = (time) => {
@@ -36,10 +38,12 @@
   }
 
   function removeCourse(courseCode) {
-    const none = form.querySelector(`.offering-radio[name="offering_${courseCode}"][value=""]`);
-    if (!none) return;
-    none.checked = true;
-    none.dispatchEvent(new Event("change", { bubbles: true }));
+    const none = form.querySelector(`.offering-radio[type="radio"][name="offering_${courseCode}"][value=""]`);
+    const control = none || form.querySelector(`.offering-radio[type="checkbox"][name="offering_${courseCode}"]`);
+    if (!control) return;
+    if (none) none.checked = true;
+    else control.checked = false;
+    control.dispatchEvent(new Event("change", { bubbles: true }));
   }
 
   // ---------- conflicts ----------
@@ -121,6 +125,14 @@
     return { from, to, hours: (to - from) / 60 };
   })();
 
+  // Lines a block needs to show everything: the name wraps, then group, time, week.
+  function neededHeight(name, minutes, hasParity) {
+    const width = Math.max(30, (minutes / 60) * HOUR_PX - 14);
+    const perLine = Math.max(4, Math.floor(width / 6.2));
+    const lines = Math.ceil(name.length / perLine) + 2 + (hasParity ? 1 : 0);
+    return lines * LINE_PX + 10;
+  }
+
   function removeButton(offering) {
     const button = el("button", "tl-remove", "×");
     button.type = "button";
@@ -147,17 +159,11 @@
       });
     });
 
-    $("schedule-empty").classList.toggle("d-none", chosen.length > 0);
     $("no-time-note").textContent = withoutTime.length
       ? `زمان کلاس ثبت نشده: ${withoutTime.map((o) => `${o.course_name} (گروه ${o.group})`).join("، ")}`
       : "";
-    if (!chosen.length) {
-      holder.classList.add("d-none");
-      return;
-    }
-    holder.classList.remove("d-none");
-
     const table = el("div", "tl");
+    table.style.minWidth = `${5.5 + axis.hours * 5.5}rem`;
     const head = el("div", "tl-row tl-head");
     head.append(el("div", "tl-label", "روز / ساعت"));
     const hourTrack = el("div", "tl-track");
@@ -169,6 +175,10 @@
     rows.forEach((row) => {
       const laneEnds = [];
       row.items.sort((x, y) => x.start - y.start || x.end - y.end);
+      const laneHeight = Math.max(
+        MIN_LANE_HEIGHT,
+        ...row.items.map((item) => neededHeight(item.offering.course_name, item.end - item.start, Boolean(item.session.parity)))
+      );
       row.items.forEach((item) => {
         let lane = laneEnds.findIndex((end) => end <= item.start);
         if (lane === -1) {
@@ -182,7 +192,7 @@
       const line = el("div", "tl-row");
       line.append(el("div", "tl-label", row.label));
       const track = el("div", "tl-track");
-      track.style.height = `${Math.max(1, laneEnds.length) * LANE_HEIGHT}px`;
+      track.style.height = `${Math.max(1, laneEnds.length) * laneHeight}px`;
       for (let i = 0; i < axis.hours; i += 1) {
         const cell = el("div", "tl-cell");
         cell.style.right = `${(i * 100) / axis.hours}%`;
@@ -193,14 +203,15 @@
         const block = el("div", `tl-block type-${item.offering.css}${bad ? " tl-conflict" : ""}`);
         block.style.right = `${((item.start - axis.from) / span) * 100}%`;
         block.style.width = `${((item.end - item.start) / span) * 100}%`;
-        block.style.top = `${item.lane * LANE_HEIGHT + 2}px`;
-        block.style.height = `${LANE_HEIGHT - 4}px`;
+        block.style.top = `${item.lane * laneHeight + 2}px`;
+        block.style.height = `${laneHeight - 4}px`;
         const parity = item.session.parity ? ` (هفته ${item.session.parity})` : "";
         const title = `${bad ? "⚠ تداخل · " : ""}${item.offering.course_name} · گروه ${item.offering.group} · ${item.offering.instructor} · ${item.session.start} تا ${item.session.end}${parity}`;
         block.title = title;
         block.append(el("strong", "", `${bad ? "⚠ " : ""}${item.offering.course_name}`));
-        block.append(document.createElement("br"));
-        block.append(document.createTextNode(`گروه ${item.offering.group} · ${item.session.start} تا ${item.session.end}${parity}`));
+        block.append(el("div", "", `گروه ${item.offering.group}`));
+        block.append(el("div", "", `${item.session.start} تا ${item.session.end}`));
+        if (item.session.parity) block.append(el("div", "", `هفته ${item.session.parity}`));
         block.append(removeButton(item.offering));
         track.append(block);
       });
@@ -274,9 +285,6 @@
     const badge = $("conflict-badge");
     badge.textContent = total ? `${total} تداخل` : "بدون تداخل";
     badge.className = `badge ${total ? "text-bg-danger" : "text-bg-success"}`;
-    const signature = JSON.stringify(chosen.map((o) => String(o.id)).sort());
-    const saved = JSON.stringify(data.selected.map(String).sort());
-    $("unsaved-badge").classList.toggle("d-none", signature === saved);
   }
 
   // ---------- group menus ----------
@@ -290,6 +298,7 @@
   function renderMenus() {
     document.querySelectorAll(".planner-course-col").forEach((col) => {
       const summary = col.querySelector(".menu-summary");
+      if (!summary) return;
       const checked = col.querySelector(".offering-radio:checked");
       summary.replaceChildren();
       if (checked && checked.value && offerings[checked.value]) {
@@ -310,23 +319,35 @@
   function applyFilters(chosen) {
     let hiddenGroups = 0;
     document.querySelectorAll(".planner-course-col").forEach((col) => {
+      const perCourse = col.querySelector(".course-hide-conflicts");
+      const hideForCourse = Boolean(perCourse && perCourse.checked);
+      const hideGlobally = Boolean(hideConflicts && hideConflicts.checked);
       const choices = [...col.querySelectorAll(".offering-choice[data-offering]")];
       let visible = 0;
+      let hiddenInCourse = 0;
       choices.forEach((choice) => {
-        const radio = choice.querySelector(".offering-radio");
+        const input = choice.querySelector(".offering-radio");
         let hide = false;
-        if (!radio.checked) {
+        if (!input.checked) {
           if (instructorFilter && instructorFilter.value && choice.dataset.instructor !== instructorFilter.value) hide = true;
-          if (!hide && hideConflicts && hideConflicts.checked && clashesWith(offerings[choice.dataset.offering], chosen)) {
+          if (!hide && (hideGlobally || hideForCourse) && clashesWith(offerings[choice.dataset.offering], chosen)) {
             hide = true;
-            hiddenGroups += 1;
+            hiddenInCourse += 1;
           }
         }
         choice.hidden = hide;
         if (!hide) visible += 1;
       });
+      hiddenGroups += hiddenInCourse;
+      const note = col.querySelector(".course-hidden-count");
+      if (note) {
+        note.textContent = hideForCourse
+          ? (hiddenInCourse ? `${hiddenInCourse} گروه پنهان شد.` : "گروه متداخلی وجود ندارد.")
+          : "";
+      }
       const hasChoice = col.querySelector(".offering-radio:checked")?.value;
-      const emptyCourse = !hasChoice && visible === 0 && (hideConflicts?.checked || instructorFilter?.value);
+      // only the global filters remove a whole course card; a per-course filter keeps its card
+      const emptyCourse = !hasChoice && visible === 0 && (hideGlobally || (instructorFilter && instructorFilter.value));
       const priorityHidden = onlyPriority && onlyPriority.checked && col.dataset.priority === "0";
       col.classList.toggle("d-none", Boolean(emptyCourse || priorityHidden));
     });
@@ -339,6 +360,14 @@
         ? (hiddenGroups ? `${hiddenGroups} گروه با تداخل پنهان شد.` : "گروه متداخلی وجود ندارد.")
         : "";
     }
+  }
+
+  function clearFilters() {
+    if (instructorFilter) instructorFilter.value = "";
+    if (hideConflicts) hideConflicts.checked = false;
+    if (onlyPriority) onlyPriority.checked = false;
+    document.querySelectorAll(".course-hide-conflicts").forEach((box) => { box.checked = false; });
+    applyFilters(selectedOfferings());
   }
 
   function refresh() {
@@ -354,11 +383,44 @@
   [instructorFilter, hideConflicts, onlyPriority].forEach((control) => {
     if (control) control.addEventListener("change", () => applyFilters(selectedOfferings()));
   });
+  const clearButton = $("clear-filters");
+  if (clearButton) clearButton.addEventListener("click", clearFilters);
+  document.querySelectorAll(".course-hide-conflicts").forEach((box) => {
+    box.addEventListener("change", () => applyFilters(selectedOfferings()));
+  });
+
+  // ---------- autosave (the "ذخیره و چاپ" button also saves) ----------
+  const status = $("save-status");
+  let saveTimer = null;
+  function setStatus(text, level) {
+    status.textContent = text;
+    status.className = `badge ${level}`;
+  }
+  async function save() {
+    setStatus("در حال ذخیره…", "text-bg-secondary");
+    try {
+      const response = await fetch(form.getAttribute("action") || location.pathname, {
+        method: "POST",
+        body: new FormData(form),
+        headers: { "X-Requested-With": "fetch" },
+        credentials: "same-origin",
+      });
+      const result = await response.json();
+      if (!response.ok || !result.ok) throw new Error(result.error || "save failed");
+      setStatus("ذخیره‌شده ✓", "text-bg-light border");
+    } catch (error) {
+      setStatus("ذخیره نشد ⚠", "text-bg-danger");
+    }
+  }
+
   form.addEventListener("change", (event) => {
-    if (!event.target.classList.contains("offering-radio")) return;
+    if (!event.target.classList.contains("offering-radio") && !event.target.classList.contains("preferred-instructor")) return;
     const menu = event.target.closest("details");
-    if (menu) menu.open = false;
-    refresh();
+    if (menu && event.target.classList.contains("offering-radio")) menu.open = false;
+    if (event.target.classList.contains("offering-radio")) refresh();
+    setStatus("تغییرات…", "text-bg-secondary");
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(save, 600);
   });
 
   refresh();

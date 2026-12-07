@@ -1,3 +1,4 @@
+import os
 from collections.abc import Mapping
 from io import BytesIO
 
@@ -6,9 +7,10 @@ from sqlalchemy import inspect, text
 from werkzeug.security import generate_password_hash
 
 from .config import Config
+from .security import init_security
 from .extensions import csrf, db, limiter
 from .services.course_types import TYPE_ORDER, course_type_info
-from .services.scheduler import display_day, display_parity, to_jalali
+from .services.scheduler import display_day, display_parity, to_jalali, to_jalali_datetime
 
 
 class MemoryOnlyRequest(Request):
@@ -28,6 +30,7 @@ def create_app(config_object=None):
         else:
             app.config.from_object(config_object)
 
+    init_security(app)          # first, so the HTTPS rules run before CSRF/login code
     db.init_app(app)
     csrf.init_app(app)
     limiter.init_app(app)
@@ -37,7 +40,10 @@ def create_app(config_object=None):
         app.config["ADMIN_PASSWORD_HASH"] = generate_password_hash(
             app.config["ADMIN_PASSWORD"]
         )
+    if app.config["ADMIN_PASSWORD"] and len(app.config["ADMIN_PASSWORD"]) < 10:
+        app.logger.warning("ADMIN_PASSWORD is shorter than 10 characters; use a longer one.")
     app.config["ADMIN_PASSWORD"] = None
+    os.environ.pop("ADMIN_PASSWORD", None)     # the plain text is only needed once, to hash it
 
     from . import models  # noqa: F401
     from .blueprints.admin import admin_bp
@@ -55,6 +61,7 @@ def create_app(config_object=None):
         display_parity=display_parity,
         display_day=display_day,
         jalali=to_jalali,
+        jalali_datetime=to_jalali_datetime,
     )
     app.register_blueprint(student_bp)
     app.register_blueprint(admin_bp, url_prefix="/admin")
@@ -73,6 +80,9 @@ _ADDITIVE_COLUMNS = {
         "chart_id": "INTEGER",
         "is_guest": "BOOLEAN NOT NULL DEFAULT 0",
         "created_at": "DATETIME",
+        "transcript_at": "DATETIME",
+        "prereg_at": "DATETIME",
+        "profile_at": "DATETIME",
     },
 }
 
