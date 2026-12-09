@@ -1034,9 +1034,14 @@ def _render_planner(
         offering_data[item]["course_code"] for item in selected_ids if item in offering_data
     }
     priority_codes &= set(offerings_by_course)
+    offered_course_codes = {
+        code for (code,) in db.session.query(Offering.course_code).filter_by(
+            chart_id=_chart_id(student)
+        )
+    }
     no_offering_courses = Course.query.filter(
         Course.chart_id == _chart_id(student),
-        Course.code.in_(saved_codes - set(offerings_by_course)),
+        Course.code.in_(saved_codes - offered_course_codes),
     ).order_by(Course.term_number.is_(None), Course.term_number, Course.name).all()
 
     def _order(entry):
