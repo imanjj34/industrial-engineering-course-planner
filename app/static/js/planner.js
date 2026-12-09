@@ -392,6 +392,7 @@
   // ---------- autosave (the "ذخیره و چاپ" button also saves) ----------
   const status = $("save-status");
   let saveTimer = null;
+  const autosaveDelay = Math.min(10000, Math.max(250, Number(form.dataset.autosaveDelay) || 600));
   function setStatus(text, level) {
     status.textContent = text;
     status.className = `badge ${level}`;
@@ -420,7 +421,7 @@
     if (event.target.classList.contains("offering-radio")) refresh();
     setStatus("تغییرات…", "text-bg-secondary");
     clearTimeout(saveTimer);
-    saveTimer = setTimeout(save, 600);
+    saveTimer = setTimeout(save, autosaveDelay);
   });
 
   refresh();
