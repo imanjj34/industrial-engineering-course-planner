@@ -83,6 +83,8 @@ def student_required(view):
 @limiter.limit("5 per minute", methods=("POST",))
 @limiter.limit("100 per day", methods=("POST",))
 def login():
+    if session.get("student_code"):
+        return redirect(url_for("student.home"))
     if request.method == "POST":
         student_code = _normalize_student_code(request.form.get("student_code", ""))
         if student_code is None:
