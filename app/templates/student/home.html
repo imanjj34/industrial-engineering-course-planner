@@ -2,178 +2,117 @@
 {% import "student/_types.html" as types with context %}
 {% block title %}صفحه اصلی{% endblock %}
 {% block content %}
-<div class="row justify-content-center">
-  <div class="col-12 col-lg-10">
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+  <div>
     <h1 class="h4 mb-1">صفحه اصلی</h1>
-    <p class="text-secondary mb-4">کد دانشجویی: {{ student.student_code }}</p>
+    <p class="text-secondary small mb-0">کد دانشجویی: {{ student.student_code }}</p>
+  </div>
+  <div class="small text-secondary">
+    آخرین به‌روزرسانی پایگاه داده:
+    {% if latest_database_update %}<bdi>{{ jalali_datetime(latest_database_update.updated_at) }}</bdi>{% else %}ثبت نشده{% endif %}
+  </div>
+</div>
 
-    {% if not chart %}
-    <div class="alert alert-warning" role="alert">
-      چارت درسی شما مشخص نیست. در صفحهٔ <a href="{{ url_for('student.profile') }}">اطلاعات تحصیلی</a> چارت (ورودی) خود را انتخاب کنید.
-    </div>
-    {% elif not has_catalog %}
-    <div class="alert alert-warning" role="alert">
-      هنوز فهرست دروس چارت «{{ chart.title }}» بارگذاری نشده است. از مدیر سامانه بخواهید فایل Excel را بارگذاری کند.
-    </div>
-    {% else %}
-    <p class="text-secondary small">چارت درسی: {{ chart.title }}</p>
-    {% endif %}
+{% if not chart %}
+<div class="alert alert-warning">چارت درسی شما مشخص نیست. ابتدا از بخش اطلاعات تحصیلی، چارت ورودی خود را انتخاب کنید.</div>
+{% elif not has_catalog %}
+<div class="alert alert-warning">هنوز فهرست دروس چارت «{{ chart.title }}» بارگذاری نشده است. از مدیر سامانه بخواهید فایل Excel را بارگذاری کند.</div>
+{% endif %}
 
-    {% if has_catalog %}
-    <section class="card border-0 mb-4" aria-labelledby="progress-title">
-      <div class="card-body p-4">
-        <div class="d-flex flex-wrap justify-content-between align-items-baseline gap-2 mb-2">
-          <h2 class="h5 mb-0" id="progress-title">پیشرفت تحصیلی</h2>
-          <span class="text-secondary">{{ progress.passed_total }} از {{ progress.required_total }} واحد · {{ progress.remaining_total }} واحد باقی‌مانده</span>
+<div class="row g-3 align-items-start">
+  <aside class="col-12 col-lg-3 order-1">
+    <section class="card border-0 h-100">
+      <div class="card-body">
+        <h2 class="h6 mb-3">دسترسی سریع</h2>
+        <div class="list-group list-group-flush">
+          <a class="list-group-item list-group-item-action px-0" href="{{ url_for('student.data_entry') }}">۱. ورود اطلاعات</a>
+          <a class="list-group-item list-group-item-action px-0" href="{{ url_for('student.profile') }}">۲. اطلاعات تحصیلی</a>
+          <a class="list-group-item list-group-item-action px-0" href="{{ url_for('student.courses') }}">۳. دروس قابل اخذ</a>
+          <a class="list-group-item list-group-item-action px-0" href="{{ url_for('student.planner') }}">۴. برنامه‌ریز انتخاب واحد</a>
         </div>
-        <div class="progress mb-4" style="height: 1.25rem" role="progressbar" aria-label="پیشرفت کل"
+      </div>
+    </section>
+  </aside>
+
+  <section class="col-12 col-lg-6 order-2" aria-labelledby="progress-title">
+    {% if has_catalog %}
+    <div class="card border-0 mb-3">
+      <div class="card-body p-3 p-md-4">
+        <div class="d-flex flex-wrap justify-content-between align-items-baseline gap-2 mb-2">
+          <h2 class="h5 mb-0" id="progress-title">روند پیشرفت تحصیلی</h2>
+          <span class="text-secondary small">{{ progress.passed_total }} از {{ progress.required_total }} واحد</span>
+        </div>
+        <div class="progress mb-3" style="height: 1.1rem" role="progressbar" aria-label="پیشرفت کل"
              aria-valuenow="{{ progress.percent }}" aria-valuemin="0" aria-valuemax="100">
           <div class="progress-bar" style="width: {{ progress.percent }}%">{{ progress.percent }}٪</div>
         </div>
-
-        <div class="row g-3">
-          {% for category in progress.categories %}
-          {% set info = course_type_info(category.type) %}
-          {% set percent = (100 * category.passed_units / category.required_units)|round|int if category.required_units else 100 %}
-          <div class="col-12 col-md-6">
-            <div class="border rounded-3 p-3 h-100 type-card type-{{ info.css }}">
-              <div class="d-flex justify-content-between align-items-center mb-2">
-                <span class="badge type-badge type-{{ info.css }}">{{ info.label }}</span>
-                <span class="small">{{ category.passed_units }} از {{ category.required_units }} واحد</span>
-              </div>
-              <div class="progress" style="height: .6rem" role="progressbar" aria-label="{{ info.label }}"
-                   aria-valuenow="{{ percent }}" aria-valuemin="0" aria-valuemax="100">
-                <div class="progress-bar" style="width: {{ percent }}%; background: var(--tc)"></div>
-              </div>
-              <div class="small text-secondary mt-2">
-                {{ category.passed_courses }} از {{ category.total_courses }} درس گذرانده شده
-                {% if not category.remaining %}· همهٔ دروس این دسته گذرانده شده است{% endif %}
-              </div>
-            </div>
+        {% for category in progress.categories %}
+        {% set info = course_type_info(category.type) %}
+        {% set percent = (100 * category.passed_units / category.required_units)|round|int if category.required_units else 100 %}
+        <div class="border rounded-3 p-3 mb-2 type-card type-{{ info.css }}">
+          <div class="d-flex justify-content-between align-items-center gap-2 mb-2">
+            <span class="badge type-badge">{{ info.label }}</span>
+            <span class="small">{{ category.passed_units }} از {{ category.required_units }} واحد</span>
           </div>
-          {% endfor %}
-          {% set elective = progress.elective %}
-          {% set elective_percent = (100 * elective.counted_units / elective.required_units)|round|int if elective.required_units else 100 %}
-          {% set info = course_type_info("اختیاری") %}
-          <div class="col-12 col-md-6">
-            <div class="border rounded-3 p-3 h-100 type-card type-{{ info.css }}">
-              <div class="d-flex justify-content-between align-items-center mb-2">
-                <span class="badge type-badge type-{{ info.css }}">اختیاری</span>
-                <span class="small">{{ elective.counted_units }} از {{ elective.required_units }} واحد</span>
-              </div>
-              <div class="progress" style="height: .6rem" role="progressbar" aria-label="اختیاری"
-                   aria-valuenow="{{ elective_percent }}" aria-valuemin="0" aria-valuemax="100">
-                <div class="progress-bar" style="width: {{ elective_percent }}%; background: var(--tc)"></div>
-              </div>
-              <div class="small text-secondary mt-2">
-                فقط {{ elective.required_units }} واحد اختیاری لازم است
-                {% if elective.extra_units %}· {{ elective.extra_units }} واحد اضافه گذرانده‌اید{% endif %}
-              </div>
-            </div>
+          <div class="progress" style="height: .55rem" role="progressbar" aria-label="{{ info.label }}"
+               aria-valuenow="{{ percent }}" aria-valuemin="0" aria-valuemax="100">
+            <div class="progress-bar" style="width: {{ percent }}%; background: var(--tc)"></div>
           </div>
+          <div class="small text-secondary mt-2">{{ category.passed_courses }} از {{ category.total_courses }} درس گذرانده شده</div>
         </div>
-
+        {% endfor %}
+        {% set elective = progress.elective %}
+        {% set elective_percent = (100 * elective.counted_units / elective.required_units)|round|int if elective.required_units else 100 %}
+        <div class="border rounded-3 p-3 mb-2 type-card type-elective">
+          <div class="d-flex justify-content-between align-items-center gap-2 mb-2">
+            <span class="badge type-badge">اختیاری</span>
+            <span class="small">{{ elective.counted_units }} از {{ elective.required_units }} واحد</span>
+          </div>
+          <div class="progress" style="height: .55rem" role="progressbar" aria-label="اختیاری"
+               aria-valuenow="{{ elective_percent }}" aria-valuemin="0" aria-valuemax="100">
+            <div class="progress-bar" style="width: {{ elective_percent }}%; background: var(--tc)"></div>
+          </div>
+          {% if elective.extra_units %}<div class="small text-secondary mt-2">{{ elective.extra_units }} واحد اضافه گذرانده‌اید.</div>{% endif %}
+        </div>
         {% if skill_units %}
-        <p class="small text-secondary mt-3 mb-0">
-          {{ skill_units }} واحد اختیاری مهارتی گذرانده‌اید؛ این درس‌ها جزو ۱۴۰ واحد نیستند و فقط روی معدل اثر دارند.
-        </p>
+        <p class="small text-secondary mt-3">{{ skill_units }} واحد اختیاری مهارتی گذرانده‌اید؛ این درس‌ها در واحدهای الزامی محاسبه نمی‌شوند.</p>
         {% endif %}
         {% if outside_catalog_units %}
-        <p class="small text-secondary mt-3 mb-0">
-          {{ outside_catalog_units }} واحد از کارنامه با درس‌های فهرست ترم تطبیق داده نشد (کد قدیمی بدون معادل)؛ در این آمار نیامده است.
-        </p>
+        <p class="small text-secondary">{{ outside_catalog_units }} واحد از کارنامه با درس‌های فهرست فعلی تطبیق داده نشد.</p>
         {% endif %}
-
         {% if remaining_rows %}
-        <h3 class="h6 mt-4">دروس اجباری باقی‌مانده <span class="text-secondary fw-normal">(همهٔ آن‌ها باید گذرانده شوند)</span></h3>
+        <h3 class="h6 mt-4">دروس اجباری باقی‌مانده</h3>
         <div class="table-responsive">
-          <table class="table table-sm table-striped table-hover align-middle mb-0">
-            <caption class="small">{{ remaining_rows|length }} درس · {{ remaining_units }} واحد، به‌ترتیب ترم پیشنهادی</caption>
-            <thead class="table-light">
-              <tr><th scope="col">#</th><th scope="col">درس</th><th scope="col">نوع</th><th scope="col" class="text-center">واحد</th><th scope="col" class="text-center">ترم پیشنهادی</th></tr>
-            </thead>
-            <tbody>
-              {% for row in remaining_rows %}
-              <tr>
-                <td class="text-secondary">{{ loop.index }}</td>
-                <td>{{ row.name }}</td>
-                <td>{{ types.badge(row.type) }}</td>
-                <td class="text-center">{{ row.units }}</td>
-                <td class="text-center">{{ row.term if row.term else "—" }}</td>
-              </tr>
-              {% endfor %}
-            </tbody>
-            <tfoot class="table-light">
-              <tr><th scope="row" colspan="3">جمع</th><th class="text-center">{{ remaining_units }}</th><td></td></tr>
-            </tfoot>
+          <table class="table table-sm table-striped align-middle mb-0">
+            <thead><tr><th>درس</th><th>نوع</th><th class="text-center">واحد</th><th class="text-center">ترم پیشنهادی</th></tr></thead>
+            <tbody>{% for row in remaining_rows %}
+              <tr><td>{{ row.name }}</td><td>{{ types.badge(row.type) }}</td><td class="text-center">{{ row.units }}</td><td class="text-center">{{ row.term if row.term else "—" }}</td></tr>
+            {% endfor %}</tbody>
+            <tfoot><tr><th colspan="2">جمع</th><th class="text-center">{{ remaining_units }}</th><td></td></tr></tfoot>
           </table>
         </div>
         {% endif %}
       </div>
-    </section>
+    </div>
+    {% else %}
+    <section class="card border-0"><div class="card-body">
+      <h2 class="h5">پیشرفت تحصیلی</h2>
+      <p class="text-secondary mb-0">پس از انتخاب چارت درسی و بارگذاری اطلاعات تحصیلی، وضعیت پیشرفت شما در این بخش نمایش داده می‌شود.</p>
+    </div></section>
     {% endif %}
+  </section>
 
-    <section class="row g-3 mb-4" aria-label="خلاصهٔ وضعیت">
-      <div class="col-6 col-md-3">
-        <div class="card border-0 h-100"><div class="card-body">
-          <div class="small text-secondary">معدل ترم قبل</div>
-          <div class="fs-5 fw-semibold">{% if student.previous_gpa is not none %}{{ "%.2f"|format(student.previous_gpa) }}{% else %}ثبت نشده{% endif %}</div>
-        </div></div>
-      </div>
-      <div class="col-6 col-md-3">
-        <div class="card border-0 h-100"><div class="card-body">
-          <div class="small text-secondary">سقف واحد مجاز</div>
-          <div class="fs-5 fw-semibold">{{ unit_limit }} واحد</div>
-        </div></div>
-      </div>
-      <div class="col-6 col-md-3">
-        <div class="card border-0 h-100"><div class="card-body">
-          <div class="small text-secondary">دروس گذرانده</div>
-          <div class="fs-5 fw-semibold">{{ passed_count }} درس{% if passed_units is not none %} · {{ passed_units }} واحد{% endif %}</div>
-        </div></div>
-      </div>
-      <div class="col-6 col-md-3">
-        <div class="card border-0 h-100"><div class="card-body">
-          <div class="small text-secondary">پیش‌ثبت‌نام‌شده</div>
-          <div class="fs-5 fw-semibold">{{ prereg_count }} درس</div>
-        </div></div>
+  <aside class="col-12 col-lg-3 order-3">
+    <section class="card border-0">
+      <div class="card-body">
+        <h2 class="h6 mb-3">وضعیت آموزشی</h2>
+        <div class="mb-3"><div class="small text-secondary">معدل ترم قبل</div><div class="fs-5 fw-semibold">{% if student.previous_gpa is not none %}{{ "%.2f"|format(student.previous_gpa) }}{% else %}ثبت نشده{% endif %}</div></div>
+        <div class="mb-3"><div class="small text-secondary">سقف واحد مجاز</div><div class="fs-5 fw-semibold">{{ unit_limit }} واحد</div></div>
+        <div class="mb-3"><div class="small text-secondary">دروس گذرانده</div><div class="fs-5 fw-semibold">{{ passed_count }} درس</div>{% if passed_units is not none %}<div class="small text-secondary">{{ passed_units }} واحد</div>{% endif %}</div>
+        <div class="mb-3"><div class="small text-secondary">پیش‌ثبت‌نام‌شده</div><div class="fs-5 fw-semibold">{{ prereg_count }} درس</div></div>
+        {% if chart %}<div class="small text-secondary">چارت فعال</div><div class="fw-semibold">{{ chart.title }}</div>{% endif %}
       </div>
     </section>
-
-    <section class="row g-3" aria-label="مراحل کار">
-      <div class="col-12 col-md-6">
-        <a class="card border-0 h-100 text-decoration-none" href="{{ url_for('student.data_entry') }}">
-          <div class="card-body p-4">
-            <h2 class="h5">۱. ورود اطلاعات</h2>
-            <p class="text-secondary mb-0">بارگذاری کارنامه و نتیجه ثبت‌نام مقدماتی از گلستان (PDF).</p>
-          </div>
-        </a>
-      </div>
-      <div class="col-12 col-md-6">
-        <a class="card border-0 h-100 text-decoration-none" href="{{ url_for('student.profile') }}">
-          <div class="card-body p-4">
-            <h2 class="h5">۲. اطلاعات تحصیلی</h2>
-            <p class="text-secondary mb-0">معدل ترم قبل و دروس گذرانده؛ قابل ویرایش دستی.</p>
-          </div>
-        </a>
-      </div>
-      <div class="col-12 col-md-6">
-        <a class="card border-0 h-100 text-decoration-none" href="{{ url_for('student.courses') }}">
-          <div class="card-body p-4">
-            <h2 class="h5">۳. دروس قابل اخذ</h2>
-            <p class="text-secondary mb-0">درس‌هایی که پیش‌نیازشان را گذرانده‌اید و دلیل بقیه.</p>
-          </div>
-        </a>
-      </div>
-      <div class="col-12 col-md-6">
-        <a class="card border-0 h-100 text-decoration-none" href="{{ url_for('student.planner') }}">
-          <div class="card-body p-4">
-            <h2 class="h5">۴. برنامه‌ریز</h2>
-            <p class="text-secondary mb-0">انتخاب گروه و استاد، هشدار تداخل کلاس و امتحان.</p>
-          </div>
-        </a>
-      </div>
-    </section>
-  </div>
+  </aside>
 </div>
 {% endblock %}
