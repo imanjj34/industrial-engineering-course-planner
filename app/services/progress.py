@@ -11,8 +11,13 @@ ELECTIVE_TYPES = ("اختیاری",)
 SKILL_TYPES = ("اختیاری-مهارتی",)
 
 
-def degree_progress(courses, passed, alternatives=(), elective_required=22):
+def degree_progress(courses, passed, alternatives=(), elective_required=None):
     courses = list(courses)
+    if elective_required is None:
+        elective_required = sum(
+            course.total_units for course in courses
+            if course.course_type in ELECTIVE_TYPES
+        )
     passed = set(passed)
     group_of = {}
     for group_name, code in alternatives:
