@@ -1035,6 +1035,10 @@ def _render_planner(
         offering_data[item]["course_code"] for item in selected_ids if item in offering_data
     }
     priority_codes &= set(offerings_by_course)
+    no_offering_courses = Course.query.filter(
+        Course.chart_id == _chart_id(student),
+        Course.code.in_(saved_codes - set(offerings_by_course)),
+    ).order_by(Course.term_number.is_(None), Course.term_number, Course.name).all()
 
     def _order(entry):
         course_code, course_offerings = entry
@@ -1059,6 +1063,7 @@ def _render_planner(
         render_template(
             template,
             offerings_by_course=offerings_by_course,
+            no_offering_courses=no_offering_courses,
             priority_codes=priority_codes,
             priority_items=priority_items,
             other_groups=other_groups,
