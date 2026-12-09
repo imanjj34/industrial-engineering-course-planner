@@ -67,3 +67,9 @@ def test_percent_and_remaining_total():
     done = {c.code for c in COURSES}
     result = degree_progress(COURSES, done, ALTERNATIVES, elective_required=3)
     assert result["remaining_total"] == 0 and result["percent"] == 100
+
+
+def test_elective_requirement_defaults_to_sum_of_elective_courses_in_chart():
+    result = degree_progress(COURSES, set(), ALTERNATIVES)
+    assert result["elective"]["required_units"] == 3
+    assert result["required_total"] == 5 + 6 + 3 + 3
