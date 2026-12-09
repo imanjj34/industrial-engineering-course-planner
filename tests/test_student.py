@@ -85,7 +85,7 @@ def test_login_is_csrf_protected_and_rate_limited(student_app):
     token = csrf_token(client)
     for _ in range(5):
         response = client.post(
-            "/", data={"csrf_token": token, "student_code": "invalid"}
+            "/login", data={"csrf_token": token, "student_code": "invalid"}
         )
         assert response.status_code == 200
     assert (
