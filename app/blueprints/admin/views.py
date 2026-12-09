@@ -28,6 +28,7 @@ from ...models import (
 from ...services.charts import (
     GUEST_MODE_KEY,
     HELP_KEY,
+    PLANNER_AUTOSAVE_MS_KEY,
     get_setting,
     guest_mode_enabled,
     normalize_prefix,
@@ -206,12 +207,21 @@ def delete_chart(chart_id):
 def settings():
     if request.method == "POST":
         enabled = request.form.get("guest_mode") == "on"
+        try:
+            autosave_ms = int(request.form.get("planner_autosave_ms", "600"))
+        except (TypeError, ValueError):
+            autosave_ms = 0
+        if not 250 <= autosave_ms <= 10000:
+            flash("فاصلهٔ ذخیره‌سازی باید بین ۲۵۰ تا ۱۰۰۰۰ میلی‌ثانیه باشد.", "danger")
+            return redirect(url_for("admin.settings"))
         set_setting(GUEST_MODE_KEY, "1" if enabled else "0")
-        flash("ورود مهمان " + ("روشن شد." if enabled else "خاموش شد."), "success")
+        set_setting(PLANNER_AUTOSAVE_MS_KEY, str(autosave_ms))
+        flash("تنظیمات ذخیره شد.", "success")
         return redirect(url_for("admin.settings"))
     guests = Student.query.filter_by(is_guest=True).count()
     return render_template(
-        "admin/settings.html", guest_mode=guest_mode_enabled(), guest_count=guests
+        "admin/settings.html", guest_mode=guest_mode_enabled(), guest_count=guests,
+        planner_autosave_ms=int(get_setting(PLANNER_AUTOSAVE_MS_KEY, "600"))
     )
 
 
