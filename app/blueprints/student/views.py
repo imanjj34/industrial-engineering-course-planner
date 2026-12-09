@@ -482,7 +482,6 @@ def courses():
         all_courses,
         context["passed"],
         context["alternatives"],
-        current_app.config["ELECTIVE_UNITS_REQUIRED"],
     )
     return render_template(
         "student/courses.html",
