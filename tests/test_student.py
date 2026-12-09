@@ -684,7 +684,7 @@ def test_home_shows_degree_progress_with_the_elective_requirement(student_app):
         db.session.commit()
     html = client.get("/home").get_data(as_text=True)
     assert "پیشرفت تحصیلی" in html
-    assert "0 از 2 واحد" in html            # elective requirement is derived from chart data
+    assert "0 از 22 واحد" in html           # elective graduation requirement remains fixed
     assert "3 از 6 واحد" in html            # mandatory: passed الف of الف+ب
     assert "دروس اجباری باقی‌مانده" in html and "<caption" in html
     table = html[html.index("<table"):html.index("</table>")]
