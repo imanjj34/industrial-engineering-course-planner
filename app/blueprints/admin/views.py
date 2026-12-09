@@ -1,4 +1,5 @@
 import re
+from datetime import datetime
 from functools import wraps
 import hmac
 from pathlib import Path
@@ -154,6 +155,8 @@ def _handle_upload():
     except ExcelImportError as exc:
         db.session.rollback()
         return [_format_error(error) for error in exc.errors]
+    chart.updated_at = datetime.utcnow()
+    db.session.commit()
     flash(
         f"چارت «{chart.title}»: {imported['courses']} درس و {imported['offerings']} گروه بارگذاری شد.",
         "success",
