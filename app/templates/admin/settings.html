@@ -18,6 +18,14 @@
           خاموش کردن، ورود مهمان جدید را می‌بندد.
         </p>
         <p class="small text-secondary">حساب‌های مهمان موجود: {{ guest_count }}</p>
+        <hr class="my-4">
+        <div class="mb-3" style="max-width: 24rem">
+          <label class="form-label" for="planner_autosave_ms">فاصلهٔ ذخیرهٔ خودکار برنامه‌ریز (میلی‌ثانیه)</label>
+          <input class="form-control" id="planner_autosave_ms" name="planner_autosave_ms"
+                 type="number" min="250" max="10000" step="50"
+                 value="{{ planner_autosave_ms }}" required>
+          <div class="form-text">مقدار مجاز: ۲۵۰ تا ۱۰۰۰۰ میلی‌ثانیه. مقدار کمتر، ذخیره را سریع‌تر و تعداد درخواست‌ها را بیشتر می‌کند.</div>
+        </div>
         <button class="btn btn-primary" type="submit">ذخیره</button>
       </form>
     </div>
