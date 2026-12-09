@@ -797,7 +797,7 @@ def test_guest_mode_is_off_by_default_and_creates_a_temporary_account(student_ap
     from app.services.charts import set_setting
 
     client = student_app.test_client()
-    assert "ورود به‌عنوان مهمان" not in client.get("/").get_data(as_text=True)
+    assert "ورود به‌عنوان مهمان" not in client.get("/login").get_data(as_text=True)
     denied = client.post("/guest", data={"csrf_token": csrf_token(client)})
     assert denied.status_code == 302 and denied.location.endswith("/")
     with student_app.app_context():
@@ -854,3 +854,10 @@ def test_planner_shows_saved_course_when_no_group_is_offered(student_app):
     html = client.get("/planner").get_data(as_text=True)
     assert "درس بدون گروه" in html
     assert "هیچ گروه درسی برای این درس در این نیم‌سال درنظر گرفته نشده است" in html
+
+
+def test_root_redirects_unauthenticated_student_to_login(student_app):
+    client = student_app.test_client()
+    response = client.get("/")
+    assert response.status_code == 302 and response.location.endswith("/login")
+    assert client.get("/help").status_code == 302
