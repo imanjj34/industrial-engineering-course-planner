@@ -82,6 +82,13 @@ def student_required(view):
 
 
 @student_bp.route("/", methods=("GET", "POST"))
+def index():
+    if request.method == "POST":
+        return login()
+    return redirect(url_for("student.home") if session.get("student_code") else url_for("student.login"))
+
+
+@student_bp.route("/login", methods=("GET", "POST"))
 @limiter.limit("5 per minute", methods=("POST",))
 @limiter.limit("100 per day", methods=("POST",))
 def login():
