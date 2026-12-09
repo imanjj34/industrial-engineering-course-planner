@@ -302,32 +302,58 @@ def test_admin_pages_require_login(admin_app):
 def test_help_markdown_is_edited_in_admin_and_shown_to_students_without_raw_html(admin_app):
     client = admin_app.test_client()
     login(client)
-    default_page = admin_app.test_client().get("/help")
+    student_client = admin_app.test_client()
+    student_token = csrf_token(student_client, "/login")
+    student_client.post("/login", data={"csrf_token": student_token, "student_code": "12345678"})
+    default_page = student_client.get("/help")
     assert default_page.status_code == 200 and "راهنمای دریافت اطلاعات از گلستان".encode() in default_page.data
 
     text = "# عنوان من\n\n1. مرحلهٔ **اول**\n\n<script>alert(1)</script>\n\n![شکل](/static/help/a.png)\n"
     client.post("/admin/help", data={"csrf_token": csrf_token(client, "/admin/help"),
                                       "markdown": text, "action": "save"})
-    page = admin_app.test_client().get("/help").get_data(as_text=True)
+    page = student_client.get("/help").get_data(as_text=True)
     assert "<h1>عنوان من</h1>" in page and "<strong>اول</strong>" in page
     assert "<script>alert(1)</script>" not in page and "&lt;script&gt;" in page
     assert '<img src="/static/help/a.png"' in page
-
-
 def test_help_markdown_can_be_uploaded_previewed_and_reset(admin_app):
     client = admin_app.test_client()
     login(client)
+    student_client = admin_app.test_client()
+    student_token = csrf_token(student_client, "/login")
+    student_client.post("/login", data={"csrf_token": student_token, "student_code": "12345678"})
     token = csrf_token(client, "/admin/help")
     client.post("/admin/help", data={"csrf_token": token, "action": "save",
                                       "markdown_file": (BytesIO("# از فایل".encode("utf-8")), "g.md")},
                 content_type="multipart/form-data")
-    assert "<h1>از فایل</h1>" in admin_app.test_client().get("/help").get_data(as_text=True)
+    assert "<h1>از فایل</h1>" in student_client.get("/help").get_data(as_text=True)
     preview = client.post("/admin/help", data={"csrf_token": token, "action": "preview", "markdown": "## فقط پیش‌نمایش"})
     assert "<h2>فقط پیش‌نمایش</h2>" in preview.get_data(as_text=True)
-    assert "فقط پیش‌نمایش" not in admin_app.test_client().get("/help").get_data(as_text=True)
+    assert "فقط پیش‌نمایش" not in student_client.get("/help").get_data(as_text=True)
     wrong = client.post("/admin/help", data={"csrf_token": token, "action": "save",
                                               "markdown_file": (BytesIO(b"x"), "g.exe")},
                         content_type="multipart/form-data")
     assert "فقط فایل".encode() in wrong.data
     client.post("/admin/help", data={"csrf_token": token, "action": "reset"})
-    assert "از فایل" not in admin_app.test_client().get("/help").get_data(as_text=True)
+    assert "از فایل" not in student_client.get("/help").get_data(as_text=True)
+
+
+def test_planner_autosave_interval_can_be_configured_and_is_validated(admin_app):
+    from app.services.charts import get_setting, PLANNER_AUTOSAVE_MS_KEY
+
+    client = admin_app.test_client()
+    login(client)
+    page = client.get("/admin/settings").get_data(as_text=True)
+    assert 'name="planner_autosave_ms"' in page and 'value="600"' in page
+
+    client.post("/admin/settings", data={
+        "csrf_token": csrf_token(client, "/admin/settings"), "planner_autosave_ms": "100",
+    })
+    with admin_app.app_context():
+        assert get_setting(PLANNER_AUTOSAVE_MS_KEY, "600") == "600"
+
+    client.post("/admin/settings", data={
+        "csrf_token": csrf_token(client, "/admin/settings"),
+        "planner_autosave_ms": "1250",
+    })
+    with admin_app.app_context():
+        assert get_setting(PLANNER_AUTOSAVE_MS_KEY) == "1250"
