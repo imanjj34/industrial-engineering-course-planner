@@ -14,8 +14,6 @@
         <h2 class="h5" id="chart-title">چارت درسی (ورودی)</h2>
         {% if not charts %}
         <div class="alert alert-warning mb-0">هنوز هیچ چارتی توسط مدیر بارگذاری نشده است.</div>
-        {% elif charts|length == 1 and chart %}
-        <p class="mb-0">{{ chart.title }}</p>
         {% else %}
         {% if not chart %}<div class="alert alert-warning">چارت شما مشخص نیست؛ لطفاً ورودی خود را انتخاب کنید.</div>{% endif %}
         <form class="row g-2 align-items-end" method="post" action="{{ url_for('student.choose_chart') }}">
