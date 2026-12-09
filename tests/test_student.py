@@ -61,7 +61,7 @@ def login(client, student_code="12345678"):
 def test_student_login_validates_code_and_uses_a_fresh_secure_session(student_app):
     client = student_app.test_client()
     invalid = client.post(
-        "/",
+        "/login",
         data={"csrf_token": csrf_token(client), "student_code": "1234"},
     )
     assert invalid.status_code == 200
@@ -81,7 +81,7 @@ def test_student_login_validates_code_and_uses_a_fresh_secure_session(student_ap
 
 def test_login_is_csrf_protected_and_rate_limited(student_app):
     client = student_app.test_client()
-    assert client.post("/", data={"student_code": "12345678"}).status_code == 400
+    assert client.post("/login", data={"student_code": "12345678"}).status_code == 400
     token = csrf_token(client)
     for _ in range(5):
         response = client.post(
@@ -89,7 +89,7 @@ def test_login_is_csrf_protected_and_rate_limited(student_app):
         )
         assert response.status_code == 200
     assert (
-        client.post("/", data={"csrf_token": token, "student_code": "invalid"}).status_code
+        client.post("/login", data={"csrf_token": token, "student_code": "invalid"}).status_code
         == 429
     )
 
@@ -742,7 +742,7 @@ def test_week_parity_is_shown_in_persian_not_as_even_odd(student_app):
 def test_student_code_must_be_exactly_eight_digits(student_app):
     client = student_app.test_client()
     for bad in ("1234567", "123456789", "abcdefgh", "1234 567"):
-        response = client.post("/", data={"csrf_token": csrf_token(client), "student_code": bad})
+        response = client.post("/login", data={"csrf_token": csrf_token(client), "student_code": bad})
         assert response.status_code == 200 and "دقیقاً ۸ رقم".encode() in response.data
     assert login(client, "12345678").status_code == 302
 
