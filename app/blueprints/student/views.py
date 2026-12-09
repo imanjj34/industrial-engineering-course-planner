@@ -254,6 +254,7 @@ def _render_profile():
         courses,
         set(),
         context["alternatives"],
+        current_app.config["ELECTIVE_UNITS_REQUIRED"],
     )
     side_totals = {item["type"]: item["required_units"] for item in required["categories"]}
     side_totals["اختیاری"] = required["elective"]["required_units"]
@@ -483,6 +484,7 @@ def courses():
         all_courses,
         context["passed"],
         context["alternatives"],
+        current_app.config["ELECTIVE_UNITS_REQUIRED"],
     )
     return render_template(
         "student/courses.html",
