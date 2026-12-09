@@ -4,28 +4,6 @@
 <div class="row justify-content-center">
   <div class="col-12 col-lg-10">
     <h1 class="h4 mb-1">ورود اطلاعات</h1>
-
-              {% if student.prereg_at %}
-              <tr>
-                <th scope="row">ثبت‌نام مقدماتی</th>
-                <td><bdi>{{ jalali_datetime(student.prereg_at) }}</bdi></td>
-                <td>{{ prereg_count }} درس پیش‌ثبت‌نام‌شده</td><td>—</td><td>—</td>
-              </tr>
-              {% endif %}
-              {% if student.profile_at %}
-              <tr>
-                <th scope="row">ورود دستی</th>
-                <td><bdi>{{ jalali_datetime(student.profile_at) }}</bdi></td>
-                <td>{{ passed_count }} درس گذرانده</td><td>—</td>
-                <td>{{ "%.2f"|format(student.previous_gpa) if student.previous_gpa is not none else "—" }}</td>
-              </tr>
-              {% endif %}
-            </tbody>
-          </table>
-        </div>
-      </div>
-    </section>
-    {% endif %}
     <div class="alert alert-info d-flex flex-wrap justify-content-between align-items-center gap-2" role="note">
       <span>نمی‌دانید PDF را از کجای گلستان بگیرید؟ راهنمای قدم‌به‌قدم را ببینید.</span>
       <a class="btn btn-sm btn-primary" href="{{ url_for('student.help_page') }}">راهنمای دریافت اطلاعات از گلستان</a>
@@ -157,6 +135,27 @@
                 <td>{{ "%.2f"|format(student.previous_gpa) if student.previous_gpa is not none else "—" }}</td>
               </tr>
               {% endif %}
+              {% if student.prereg_at %}
+              <tr>
+                <th scope="row">ثبت‌نام مقدماتی</th>
+                <td><bdi>{{ jalali_datetime(student.prereg_at) }}</bdi></td>
+                <td>{{ prereg_count }} درس پیش‌ثبت‌نام‌شده</td><td>—</td><td>—</td>
+              </tr>
+              {% endif %}
+              {% if student.profile_at %}
+              <tr>
+                <th scope="row">ورود دستی</th>
+                <td><bdi>{{ jalali_datetime(student.profile_at) }}</bdi></td>
+                <td>{{ passed_count }} درس گذرانده</td><td>—</td>
+                <td>{{ "%.2f"|format(student.previous_gpa) if student.previous_gpa is not none else "—" }}</td>
+              </tr>
+              {% endif %}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+    {% endif %}
   </div>
 </div>
 {% endblock %}
