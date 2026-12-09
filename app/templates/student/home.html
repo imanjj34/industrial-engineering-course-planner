@@ -84,6 +84,7 @@
         <h3 class="h6 mt-4">دروس اجباری باقی‌مانده</h3>
         <div class="table-responsive">
           <table class="table table-sm table-striped align-middle mb-0">
+            <caption class="small">{{ remaining_rows|length }} درس · {{ remaining_units }} واحد، به‌ترتیب ترم پیشنهادی</caption>
             <thead><tr><th>درس</th><th>نوع</th><th class="text-center">واحد</th><th class="text-center">ترم پیشنهادی</th></tr></thead>
             <tbody>{% for row in remaining_rows %}
               <tr><td>{{ row.name }}</td><td>{{ types.badge(row.type) }}</td><td class="text-center">{{ row.units }}</td><td class="text-center">{{ row.term if row.term else "—" }}</td></tr>
