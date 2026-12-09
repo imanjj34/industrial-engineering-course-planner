@@ -830,3 +830,27 @@ def test_old_guest_accounts_are_purged_on_the_next_guest_login(student_app):
     with student_app.app_context():
         assert db.session.get(Student, "guest-old") is None
         assert PassedCourse.query.filter_by(student_code="guest-old").count() == 0
+
+
+def test_root_redirects_existing_student_session_to_home(student_app):
+    client = student_app.test_client()
+    login(client)
+    response = client.get("/")
+    assert response.status_code == 302 and response.location.endswith("/home")
+
+
+def test_planner_shows_saved_course_when_no_group_is_offered(student_app):
+    from app.models import SelectedCourse
+
+    client = student_app.test_client()
+    login(client)
+    with student_app.app_context():
+        db.session.add(Course(
+            chart_id=1, code="7654321", name="درس بدون گروه",
+            total_units=2, course_type="اختیاری",
+        ))
+        db.session.add(SelectedCourse(student_code="12345678", course_code="7654321"))
+        db.session.commit()
+    html = client.get("/planner").get_data(as_text=True)
+    assert "درس بدون گروه" in html
+    assert "هیچ گروه درسی برای این درس در این نیم‌سال درنظر گرفته نشده است" in html
