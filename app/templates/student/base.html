@@ -55,14 +55,45 @@
     .group-menu[open] > summary { border-bottom: 1px solid #e4e7ec; margin-bottom: .5rem; }
     .exam-conflict { background: #fef3f2 !important; }
     .live-bar { position: sticky; top: 0; z-index: 20; box-shadow: 0 0.25rem 0.75rem #172b4d1f; }
+    .group-menu > summary { position: relative; padding-inline-start: 2.25rem !important; }
+    .group-menu-chevron { position: absolute; inset-inline-start: .75rem; top: 50%; transform: translateY(-50%); font-size: 1.2rem; color: #667085; transition: transform .15s ease; }
+    .group-menu[open] .group-menu-chevron { transform: translateY(-50%) rotate(180deg); }
+    .single-group { display: flex; flex-direction: row-reverse; align-items: center; gap: .75rem; padding: .75rem !important; }
+    .single-group .form-check-input { float: none; flex: 0 0 auto; margin: 0 !important; }
+    .single-group .form-check-label { flex: 1; }
+    .student-nav-links { display: flex; align-items: center; flex-wrap: wrap; gap: .65rem 1rem; }
+    .student-footer { border-top: 1px solid #e4e7ec; color: #667085; }
+    html[data-theme="dark"] body { background: #0f172a; color: #e5e7eb; }
+    html[data-theme="dark"] .navbar, html[data-theme="dark"] .card,
+    html[data-theme="dark"] .bg-white, html[data-theme="dark"] .tl,
+    html[data-theme="dark"] .group-menu, html[data-theme="dark"] .offering-choice { background-color: #172033 !important; color: #e5e7eb; }
+    html[data-theme="dark"] .card, html[data-theme="dark"] .border,
+    html[data-theme="dark"] .student-footer, html[data-theme="dark"] .tl,
+    html[data-theme="dark"] .tl-row, html[data-theme="dark"] .group-menu { border-color: #334155 !important; }
+    html[data-theme="dark"] .text-secondary, html[data-theme="dark"] .form-text { color: #a7b3c5 !important; }
+    html[data-theme="dark"] .table { --bs-table-color: #e5e7eb; --bs-table-bg: #172033; --bs-table-border-color: #334155; --bs-table-striped-bg: #1e293b; --bs-table-hover-bg: #263449; }
+    html[data-theme="dark"] .table-light, html[data-theme="dark"] .tl-label,
+    html[data-theme="dark"] .tl-head .tl-track { --bs-table-bg: #1e293b; background: #1e293b !important; color: #e5e7eb !important; }
+    html[data-theme="dark"] .form-control, html[data-theme="dark"] .form-select { background-color: #0f172a; color: #e5e7eb; border-color: #475569; }
+    html[data-theme="dark"] .form-control::placeholder { color: #94a3b8; }
+    html[data-theme="dark"] .type-card { background: color-mix(in srgb, var(--tc) 13%, #172033); }
+    html[data-theme="dark"] .type-badge { background: color-mix(in srgb, var(--tc) 20%, #172033); }
+    html[data-theme="dark"] .tl-block { color: #e5e7eb; }
+    html[data-theme="dark"] .student-footer { border-color: #334155; }
+    @media (max-width: 767.98px) {
+      .student-nav-links { width: 100%; flex-wrap: nowrap; overflow-x: auto; white-space: nowrap; padding: .35rem 0 .55rem; }
+      .student-nav-links a { flex: 0 0 auto; }
+      .navbar > .container { align-items: center; }
+    }
   </style>
 </head>
 <body>
   <nav class="navbar bg-white mb-4 shadow-sm">
-    <div class="container">
+    <div class="container flex-wrap">
       <a class="navbar-brand fw-bold" href="{{ url_for('student.home' if session.get('student_code') else 'student.login') }}">انتخاب واحد دانشجو</a>
+      <button class="btn btn-sm btn-outline-secondary ms-auto" type="button" id="theme-toggle" aria-label="تغییر پوسته">حالت تاریک</button>
       {% if session.get('student_code') %}
-      <div class="d-flex flex-wrap align-items-center gap-2 gap-md-3">
+      <div class="student-nav-links">
         <a class="link-primary text-decoration-none" href="{{ url_for('student.home') }}">صفحه اصلی</a>
         <a class="link-primary text-decoration-none" href="{{ url_for('student.data_entry') }}">ورود اطلاعات</a>
         <a class="link-primary text-decoration-none" href="{{ url_for('student.profile') }}">اطلاعات تحصیلی</a>
@@ -96,6 +127,12 @@
     {% endwith %}
     {% block content %}{% endblock %}
   </main>
+  <footer class="student-footer py-3 mt-4">
+    <div class="container small d-flex flex-wrap justify-content-between gap-2">
+      <span>سامانهٔ برنامه‌ریزی انتخاب واحد</span>
+      <span>ابزاری برای مدیریت مسیر تحصیلی دانشجو</span>
+    </div>
+  </footer>
   <script src="{{ url_for('static', filename='js/common.js') }}"></script>
 </body>
 </html>
