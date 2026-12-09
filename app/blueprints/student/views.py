@@ -192,6 +192,7 @@ def home():
         progress=progress,
         outside_catalog_units=outside_catalog,
         skill_units=progress["skill_passed_units"],
+        latest_database_update=Chart.query.order_by(Chart.updated_at.desc()).first(),
     )
 
 
