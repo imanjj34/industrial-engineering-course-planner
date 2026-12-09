@@ -81,10 +81,8 @@ def student_required(view):
     return wrapped
 
 
-@student_bp.route("/", methods=("GET", "POST"))
+@student_bp.get("/")
 def index():
-    if request.method == "POST":
-        return login()
     return redirect(url_for("student.home") if session.get("student_code") else url_for("student.login"))
 
 
