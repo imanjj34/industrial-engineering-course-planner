@@ -802,7 +802,7 @@ def test_guest_mode_is_off_by_default_and_creates_a_temporary_account(student_ap
     assert denied.status_code == 302 and denied.location.endswith("/")
     with student_app.app_context():
         set_setting("guest_mode", "1")
-    assert "ورود به‌عنوان مهمان" in client.get("/").get_data(as_text=True)
+    assert "ورود به‌عنوان مهمان" in client.get("/login").get_data(as_text=True)
     ok = client.post("/guest", data={"csrf_token": csrf_token(client)})
     assert ok.status_code == 302
     with student_app.app_context():
