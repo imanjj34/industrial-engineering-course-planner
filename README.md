@@ -252,7 +252,7 @@ python scripts/run_lan.py          # https://<IP-این-کامپیوتر>:8443
 |---|---|
 | `app/blueprints/student/views.py` | مسیرها، ورود، انتخاب چارت، داده‌های صفحهٔ اصلی و منطق برنامه‌ریز |
 | `app/blueprints/admin/views.py` | بارگذاری چارت و تنظیمات مدیر |
-| `app/services/progress.py` | محاسبهٔ پیشرفت تحصیلی؛ نیاز اختیاری ثابت ۲۲ واحد است |
+| `app/services/progress.py` | محاسبهٔ پیشرفت تحصیلی؛ نیاز اختیاری ۲۲ واحد است و از دیتابیس محاسبه نمی‌شود |
 | `app/services/charts.py` | تنظیمات ذخیره‌شده و انتخاب چارت |
 | `app/templates/student/home.html` | صفحهٔ اصلی سه‌بخشی |
 | `app/templates/student/profile.html` | انتخاب چارت و ورود دستی اطلاعات تحصیلی |
