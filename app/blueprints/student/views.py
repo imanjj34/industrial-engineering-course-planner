@@ -147,7 +147,6 @@ def home():
         all_courses,
         context["passed"],
         context["alternatives"],
-        current_app.config["ELECTIVE_UNITS_REQUIRED"],
     )
     matched_units = sum(
         course.total_units for course in all_courses if course.code in context["passed"]
