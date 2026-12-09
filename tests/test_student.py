@@ -861,3 +861,27 @@ def test_root_redirects_unauthenticated_student_to_login(student_app):
     response = client.get("/")
     assert response.status_code == 302 and response.location.endswith("/login")
     assert client.get("/help").status_code == 302
+
+
+def test_student_can_override_an_auto_detected_chart(student_app):
+    with student_app.app_context():
+        db.session.add(Chart(id=2, title="چارت جایگزین", entry_prefix="404"))
+        db.session.add(Course(
+            chart_id=2, code="7654321", name="درس چارت جایگزین",
+            total_units=3, course_type="پایه",
+        ))
+        db.session.commit()
+
+    client = student_app.test_client()
+    login(client, "12345678")
+    profile = client.get("/profile").get_data(as_text=True)
+    assert 'value="1" selected' in profile and "چارت جایگزین" in profile
+
+    response = client.post("/profile/chart", data={
+        "csrf_token": csrf_token(client, "/profile"), "chart_id": "2",
+    })
+    assert response.status_code == 302
+    with student_app.app_context():
+        assert db.session.get(Student, "12345678").chart_id == 2
+    updated = client.get("/profile").get_data(as_text=True)
+    assert "درس چارت جایگزین" in updated
