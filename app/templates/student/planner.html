@@ -139,6 +139,20 @@
             </div>
           </div>
 
+          {% if no_offering_courses %}
+          <h3 class="h6 text-secondary">درس‌های انتخاب‌شده بدون گروه ارائه</h3>
+          <div class="row g-3 mb-4">
+            {% for course in no_offering_courses %}
+            <div class="col-12 col-md-6 col-xxl-6">
+              <section class="border rounded-3 p-3 h-100 type-card type-{{ course_type_info(course.course_type).css }}">
+                <h3 class="h6 mb-1">{{ course.name }} <span class="badge text-bg-primary">انتخاب‌شده</span></h3>
+                <div class="small text-secondary mb-2">{{ course.code }} · {{ course.total_units }} واحد</div>
+                <p class="small text-warning-emphasis mb-0">هیچ گروه درسی برای این درس در این نیم‌سال درنظر گرفته نشده است.</p>
+              </section>
+            </div>
+            {% endfor %}
+          </div>
+          {% endif %}
           {% if offerings_by_course %}
           {% if priority_items %}
           <h3 class="h6 text-secondary">درس‌های ذخیره‌شدهٔ شما (اولویت نمایش)</h3>
@@ -155,7 +169,7 @@
           </div>
           {% endfor %}
           {% else %}
-          <p class="text-secondary mb-0">برای درس‌های قابل اخذ گروهی تعریف نشده است.</p>
+          {% if not no_offering_courses %}<p class="text-secondary mb-0">برای درس‌های قابل اخذ گروهی تعریف نشده است.</p>{% endif %}
           {% endif %}
         </div>
       </section>
