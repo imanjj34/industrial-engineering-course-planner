@@ -39,7 +39,9 @@ from ...services.golestan_parser import (
     parse_preregistration_pdf,
     parse_transcript_pdf,
 )
-from ...services.charts import detect_chart, guest_mode_enabled, student_chart
+from ...services.charts import (
+    PLANNER_AUTOSAVE_MS_KEY, detect_chart, get_setting, guest_mode_enabled, student_chart
+)
 from ...services.help import current_help_markdown, render_markdown
 from ...services.course_types import TYPE_ORDER, course_type_info
 from ...services.progress import degree_progress
@@ -1003,6 +1005,13 @@ def _load_student_offerings(raw_ids, chart_id):
     }
 
 
+def _autosave_delay_ms():
+    try:
+        return min(10000, max(250, int(get_setting(PLANNER_AUTOSAVE_MS_KEY, "600"))))
+    except (TypeError, ValueError):
+        return 600
+
+
 def _render_planner(
     offerings_by_course,
     offering_data,
@@ -1063,6 +1072,7 @@ def _render_planner(
             unit_limit=unit_limit,
             over_unit_limit=unit_count > unit_limit,
             instructor_filter=request.values.get("instructor_filter", ""),
+            autosave_delay_ms=_autosave_delay_ms(),
         ),
         status,
     )
