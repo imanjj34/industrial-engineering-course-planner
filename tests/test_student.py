@@ -44,7 +44,7 @@ def student_app():
         db.drop_all()
 
 
-def csrf_token(client, url="/"):
+def csrf_token(client, url="/login"):
     response = client.get(url)
     match = re.search(rb'name="csrf_token" value="([^"]+)"', response.data)
     assert match
@@ -53,7 +53,7 @@ def csrf_token(client, url="/"):
 
 def login(client, student_code="12345678"):
     return client.post(
-        "/",
+        "/login",
         data={"csrf_token": csrf_token(client), "student_code": student_code},
     )
 
