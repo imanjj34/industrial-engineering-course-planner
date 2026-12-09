@@ -135,6 +135,7 @@ def guest_login():
 
 
 @student_bp.get("/help")
+@student_required
 def help_page():
     return render_template(
         "student/help.html", content=render_markdown(current_help_markdown())
