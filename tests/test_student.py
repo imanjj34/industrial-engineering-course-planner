@@ -531,6 +531,22 @@ def test_home_requires_login_and_shows_summary_and_links(student_app):
     for target in ("/data", "/profile", "/courses", "/planner"):
         assert f'href="{target}"'.encode() in response.data
     assert "سقف واحد مجاز".encode() in response.data
+    assert "وضعیت تحصیلی".encode() in response.data
+    assert "مراحل کار".encode() in response.data
+    assert "آخرین به‌روزرسانی بانک اطلاعاتی توسط مدیر".encode() in response.data
+
+
+def test_login_alias_and_session_aware_redirects(student_app):
+    client = student_app.test_client()
+    protected = client.get("/profile")
+    assert protected.status_code == 302 and protected.location.endswith("/login")
+    response = client.post(
+        "/login",
+        data={"csrf_token": csrf_token(client, "/login"), "student_code": "12345678"},
+    )
+    assert response.status_code == 302 and response.location.endswith("/home")
+    root = client.get("/")
+    assert root.status_code == 302 and root.location.endswith("/home")
 
 
 def test_data_entry_has_the_pdf_forms_and_profile_does_not(student_app):
@@ -543,6 +559,22 @@ def test_data_entry_has_the_pdf_forms_and_profile_does_not(student_app):
     assert b'name="pdf"' not in profile_page.data
     assert b'name="previous_gpa"' in profile_page.data
     assert b'name="previous_gpa"' not in data_page.data
+
+
+def test_data_entry_moves_summary_below_pdf_and_lists_passed_courses(student_app):
+    from datetime import datetime
+
+    _add_typed_courses(student_app)
+    client = student_app.test_client()
+    login(client)
+    with student_app.app_context():
+        student = db.session.get(Student, "12345678")
+        student.profile_at = datetime.utcnow()
+        db.session.add(PassedCourse(student_code=student.student_code, course_code="1111111"))
+        db.session.commit()
+    html = client.get("/data").get_data(as_text=True)
+    assert html.index("بارگذاری فایل PDF گلستان") < html.index("اطلاعات واردشدهٔ شما")
+    assert "دروس گذرانده‌شده" in html and "ریاضی ۱" in html
 
 
 def test_passed_courses_can_be_listed_by_term_or_by_course_type(student_app):
@@ -673,6 +705,34 @@ def test_planner_lists_saved_courses_first_and_exposes_live_data(student_app):
     first = next(iter(data["offerings"].values()))
     assert {"sessions", "exams", "css", "units", "group"} <= set(first)
     assert first["exams"][0]["date_fa"] == "1405/10/24"          # 2027-01-14 in Jalali
+
+
+def test_planner_shows_saved_courses_without_offered_groups(student_app):
+    from app.models import SelectedCourse
+
+    with student_app.app_context():
+        db.session.add(Course(code="9876543", name="درس بدون گروه", total_units=3, course_type="اصلی"))
+        db.session.commit()
+    client = student_app.test_client()
+    login(client)
+    with student_app.app_context():
+        db.session.add(SelectedCourse(student_code="12345678", course_code="9876543"))
+        db.session.commit()
+    html = client.get("/planner").get_data(as_text=True)
+    assert "درس بدون گروه" in html
+    assert "هیچ گروه درسی برای این درس درنظر گرفته نشده است" in html
+    assert "درس‌های انتخاب‌شده بدون گروه ارائه" in html
+
+
+def test_planner_applies_admin_configured_autosave_interval(student_app):
+    from app.services.charts import PLANNER_AUTOSAVE_SECONDS_KEY, set_setting
+
+    with student_app.app_context():
+        set_setting(PLANNER_AUTOSAVE_SECONDS_KEY, "4")
+    client = student_app.test_client()
+    login(client)
+    html = client.get("/planner").get_data(as_text=True)
+    assert 'data-autosave-delay="4000"' in html
 
 
 def test_home_shows_degree_progress_with_the_elective_requirement(student_app):

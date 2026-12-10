@@ -78,7 +78,9 @@ _DIGIT_TRANSLATION = str.maketrans(
 def student_required(view):
     @wraps(view)
     def wrapped(*args, **kwargs):
-        if not session.get("student_code"):
+        student_code = session.get("student_code")
+        if not student_code or db.session.get(Student, student_code) is None:
+            session.clear()
             return redirect(url_for("student.login_page"))
         return view(*args, **kwargs)
 
@@ -89,6 +91,17 @@ def student_required(view):
 @limiter.limit("5 per minute", methods=("POST",))
 @limiter.limit("100 per day", methods=("POST",))
 def login():
+    return _student_login()
+
+
+@student_bp.route("/login", methods=("GET", "POST"), endpoint="login_page")
+@limiter.limit("5 per minute", methods=("POST",))
+@limiter.limit("100 per day", methods=("POST",))
+def login_page():
+    return _student_login()
+
+
+def _student_login():
     if request.method == "GET" and session.get("student_code"):
         if db.session.get(Student, session["student_code"]) is not None:
             return redirect(url_for("student.home"))
@@ -113,13 +126,6 @@ def login():
             return redirect(url_for("student.home"))
 
     return render_template("student/login.html", guest_mode=guest_mode_enabled())
-
-
-@student_bp.route("/login", methods=("GET", "POST"), endpoint="login_page")
-@limiter.limit("5 per minute", methods=("POST",))
-@limiter.limit("100 per day", methods=("POST",))
-def login_page():
-    return login()
 
 
 @student_bp.post("/guest")

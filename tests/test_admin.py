@@ -279,18 +279,58 @@ def test_deleting_a_chart_removes_its_catalog_and_unlinks_students(admin_app, tm
 
 
 def test_guest_mode_switch_in_the_admin_panel(admin_app):
-    from app.services.charts import guest_mode_enabled
+    from app.services.charts import PLANNER_AUTOSAVE_SECONDS_KEY, get_setting, guest_mode_enabled
 
     client = admin_app.test_client()
     login(client)
     with admin_app.app_context():
         assert guest_mode_enabled() is False
-    client.post("/admin/settings", data={"csrf_token": csrf_token(client, "/admin/settings"), "guest_mode": "on"})
+    client.post("/admin/settings", data={
+        "csrf_token": csrf_token(client, "/admin/settings"),
+        "guest_mode": "on",
+        "planner_autosave_seconds": "3",
+    })
     with admin_app.app_context():
         assert guest_mode_enabled() is True
+        assert get_setting(PLANNER_AUTOSAVE_SECONDS_KEY) == "3"
     client.post("/admin/settings", data={"csrf_token": csrf_token(client, "/admin/settings")})
     with admin_app.app_context():
         assert guest_mode_enabled() is False
+        assert get_setting(PLANNER_AUTOSAVE_SECONDS_KEY) == "1"
+
+
+def test_admin_settings_rejects_out_of_range_autosave_interval(admin_app):
+    from app.services.charts import PLANNER_AUTOSAVE_SECONDS_KEY, get_setting
+
+    client = admin_app.test_client()
+    login(client)
+    response = client.post(
+        "/admin/settings",
+        data={
+            "csrf_token": csrf_token(client, "/admin/settings"),
+            "planner_autosave_seconds": "0",
+        },
+        follow_redirects=True,
+    )
+    assert "بین ۱ تا ۱۰".encode() in response.data
+    with admin_app.app_context():
+        assert get_setting(PLANNER_AUTOSAVE_SECONDS_KEY, "1") == "1"
+
+
+def test_successful_chart_reupload_updates_admin_timestamp(admin_app, tmp_path):
+    from app.models import Chart
+
+    sample = generate_sample_excel(tmp_path / "term.xlsx")
+    client = admin_app.test_client()
+    login(client)
+    _upload(client, sample, chart_id="new", entry_prefix="403", title="ورودی ۱۴۰۳")
+    with admin_app.app_context():
+        chart = Chart.query.one()
+        old_updated_at = chart.updated_at
+        chart_id = chart.id
+    _upload(client, sample, chart_id=str(chart_id))
+    with admin_app.app_context():
+        assert db.session.get(Chart, chart_id).updated_at > old_updated_at
 
 
 def test_admin_pages_require_login(admin_app):
