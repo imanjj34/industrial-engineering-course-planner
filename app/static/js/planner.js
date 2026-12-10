@@ -8,6 +8,7 @@
   const data = JSON.parse(dataEl.textContent);
   const offerings = data.offerings;
   const form = document.getElementById("planner-form");
+  const autosaveDelay = Math.min(10000, Math.max(1000, Number(form.dataset.autosaveDelay) || 1000));
   const MIN_LANE_HEIGHT = 76;     // px; rows grow when a block needs more room
   const HOUR_PX = 88;             // 5.5rem per hour column
   const LINE_PX = 15;
@@ -420,7 +421,7 @@
     if (event.target.classList.contains("offering-radio")) refresh();
     setStatus("تغییرات…", "text-bg-secondary");
     clearTimeout(saveTimer);
-    saveTimer = setTimeout(save, 600);
+    saveTimer = setTimeout(save, autosaveDelay);
   });
 
   refresh();

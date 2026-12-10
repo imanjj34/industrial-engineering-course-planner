@@ -4,45 +4,6 @@
 <div class="row justify-content-center">
   <div class="col-12 col-lg-10">
     <h1 class="h4 mb-1">ورود اطلاعات</h1>
-    {% if student.transcript_at or student.prereg_at or student.profile_at %}
-    <section class="card border-0 mb-4" aria-labelledby="entered-title">
-      <div class="card-body p-4">
-        <h2 class="h5" id="entered-title">اطلاعات واردشدهٔ شما</h2>
-        <p class="text-secondary small">اگر اطلاعات شما تغییری نکرده، نیازی به وارد کردن دوباره نیست؛ فقط پس از ثبت نمرهٔ ترم جدید یا تغییر ثبت‌نام، دوباره بارگذاری کنید.</p>
-        <div class="table-responsive">
-          <table class="table table-sm align-middle mb-0">
-            <thead class="table-light"><tr><th scope="col">منبع</th><th scope="col">آخرین به‌روزرسانی</th><th scope="col">دروس</th><th scope="col">آخرین ترم تمام‌شده</th><th scope="col">معدل ترم قبل</th></tr></thead>
-            <tbody>
-              {% if student.transcript_at %}
-              <tr>
-                <th scope="row">کارنامه گلستان</th>
-                <td><bdi>{{ jalali_datetime(student.transcript_at) }}</bdi></td>
-                <td>{{ passed_count }} درس گذرانده</td>
-                <td>{{ ("ترم " ~ last_finished_term) if last_finished_term else "—" }}</td>
-                <td>{{ "%.2f"|format(student.previous_gpa) if student.previous_gpa is not none else "—" }}</td>
-              </tr>
-              {% endif %}
-              {% if student.prereg_at %}
-              <tr>
-                <th scope="row">ثبت‌نام مقدماتی</th>
-                <td><bdi>{{ jalali_datetime(student.prereg_at) }}</bdi></td>
-                <td>{{ prereg_count }} درس پیش‌ثبت‌نام‌شده</td><td>—</td><td>—</td>
-              </tr>
-              {% endif %}
-              {% if student.profile_at %}
-              <tr>
-                <th scope="row">ورود دستی</th>
-                <td><bdi>{{ jalali_datetime(student.profile_at) }}</bdi></td>
-                <td>{{ passed_count }} درس گذرانده</td><td>—</td>
-                <td>{{ "%.2f"|format(student.previous_gpa) if student.previous_gpa is not none else "—" }}</td>
-              </tr>
-              {% endif %}
-            </tbody>
-          </table>
-        </div>
-      </div>
-    </section>
-    {% endif %}
     <div class="alert alert-info d-flex flex-wrap justify-content-between align-items-center gap-2" role="note">
       <span>نمی‌دانید PDF را از کجای گلستان بگیرید؟ راهنمای قدم‌به‌قدم را ببینید.</span>
       <a class="btn btn-sm btn-primary" href="{{ url_for('student.help_page') }}">راهنمای دریافت اطلاعات از گلستان</a>
@@ -82,6 +43,54 @@
         </div>
       </div>
     </section>
+
+    {% if student.transcript_at or student.prereg_at or student.profile_at %}
+    <section class="card border-0 mb-4" aria-labelledby="entered-title">
+      <div class="card-body p-4">
+        <h2 class="h5" id="entered-title">اطلاعات واردشدهٔ شما</h2>
+        <p class="text-secondary small">اگر اطلاعات شما تغییری نکرده، نیازی به وارد کردن دوباره نیست؛ فقط پس از ثبت نمرهٔ ترم جدید یا تغییر ثبت‌نام، دوباره بارگذاری کنید.</p>
+        <div class="table-responsive">
+          <table class="table table-sm align-middle mb-0">
+            <thead class="table-light"><tr><th scope="col">منبع</th><th scope="col">آخرین به‌روزرسانی</th><th scope="col">دروس</th><th scope="col">آخرین ترم تمام‌شده</th><th scope="col">معدل ترم قبل</th></tr></thead>
+            <tbody>
+              {% if student.transcript_at %}
+              <tr>
+                <th scope="row">کارنامه گلستان</th>
+                <td><bdi>{{ jalali_datetime(student.transcript_at) }}</bdi></td>
+                <td>{{ passed_count }} درس گذرانده</td>
+                <td>{{ ("ترم " ~ last_finished_term) if last_finished_term else "—" }}</td>
+                <td>{{ "%.2f"|format(student.previous_gpa) if student.previous_gpa is not none else "—" }}</td>
+              </tr>
+              {% endif %}
+              {% if student.prereg_at %}
+              <tr>
+                <th scope="row">ثبت‌نام مقدماتی</th>
+                <td><bdi>{{ jalali_datetime(student.prereg_at) }}</bdi></td>
+                <td>{{ prereg_count }} درس پیش‌ثبت‌نام‌شده</td><td>—</td><td>—</td>
+              </tr>
+              {% endif %}
+              {% if student.profile_at %}
+              <tr>
+                <th scope="row">ورود دستی</th>
+                <td><bdi>{{ jalali_datetime(student.profile_at) }}</bdi></td>
+                <td>{{ passed_count }} درس گذرانده</td><td>—</td>
+                <td>{{ "%.2f"|format(student.previous_gpa) if student.previous_gpa is not none else "—" }}</td>
+              </tr>
+              {% endif %}
+            </tbody>
+          </table>
+        </div>
+        {% if passed_courses %}
+        <h3 class="h6 mt-3">دروس گذرانده‌شده</h3>
+        <ul class="mb-0">
+          {% for course in passed_courses %}
+          <li>{% if course.name %}{{ course.name }}{% else %}درس خارج از چارت فعلی{% endif %} · <bdi>{{ course.code }}</bdi></li>
+          {% endfor %}
+        </ul>
+        {% endif %}
+      </div>
+    </section>
+    {% endif %}
 
     {% if import_preview %}
     <section class="card border-primary mb-4">

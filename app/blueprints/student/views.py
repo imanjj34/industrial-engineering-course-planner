@@ -39,7 +39,13 @@ from ...services.golestan_parser import (
     parse_preregistration_pdf,
     parse_transcript_pdf,
 )
-from ...services.charts import detect_chart, guest_mode_enabled, student_chart
+from ...services.charts import (
+    PLANNER_AUTOSAVE_SECONDS_KEY,
+    detect_chart,
+    get_setting,
+    guest_mode_enabled,
+    student_chart,
+)
 from ...services.help import current_help_markdown, render_markdown
 from ...services.course_types import TYPE_ORDER, course_type_info
 from ...services.progress import degree_progress
@@ -73,7 +79,7 @@ def student_required(view):
     @wraps(view)
     def wrapped(*args, **kwargs):
         if not session.get("student_code"):
-            return redirect(url_for("student.login"))
+            return redirect(url_for("student.login_page"))
         return view(*args, **kwargs)
 
     return wrapped
@@ -83,6 +89,10 @@ def student_required(view):
 @limiter.limit("5 per minute", methods=("POST",))
 @limiter.limit("100 per day", methods=("POST",))
 def login():
+    if request.method == "GET" and session.get("student_code"):
+        if db.session.get(Student, session["student_code"]) is not None:
+            return redirect(url_for("student.home"))
+        session.clear()
     if request.method == "POST":
         student_code = _normalize_student_code(request.form.get("student_code", ""))
         if student_code is None:
@@ -105,13 +115,20 @@ def login():
     return render_template("student/login.html", guest_mode=guest_mode_enabled())
 
 
+@student_bp.route("/login", methods=("GET", "POST"), endpoint="login_page")
+@limiter.limit("5 per minute", methods=("POST",))
+@limiter.limit("100 per day", methods=("POST",))
+def login_page():
+    return login()
+
+
 @student_bp.post("/guest")
 @limiter.limit("10 per minute")
 def guest_login():
     """Temporary account without a student code (admin can switch it off)."""
     if not guest_mode_enabled():
         flash("ورود مهمان فعال نیست.", "danger")
-        return redirect(url_for("student.login"))
+        return redirect(url_for("student.login_page"))
     _purge_old_guests()
     code = "guest-" + secrets.token_hex(8)
     db.session.add(Student(student_code=code, is_guest=True))
@@ -189,6 +206,7 @@ def home():
         progress=progress,
         outside_catalog_units=outside_catalog,
         skill_units=progress["skill_passed_units"],
+        last_catalog_update=db.session.query(db.func.max(Chart.updated_at)).scalar(),
     )
 
 
@@ -204,9 +222,27 @@ def _entered_data_summary():
     """What the student has already entered, shown to avoid entering it twice."""
     student = db.session.get(Student, session["student_code"])
     code = student.student_code
+    passed_codes = [
+        row.course_code
+        for row in PassedCourse.query.filter_by(student_code=code).order_by(
+            PassedCourse.course_code
+        )
+    ]
+    course_names = {}
+    chart_id = _chart_id(student)
+    if chart_id is not None and passed_codes:
+        course_names = dict(
+            db.session.query(Course.code, Course.name).filter(
+                Course.chart_id == chart_id, Course.code.in_(passed_codes)
+            )
+        )
     return {
         "student": student,
         "passed_count": PassedCourse.query.filter_by(student_code=code).count(),
+        "passed_courses": [
+            {"code": passed_code, "name": course_names.get(passed_code)}
+            for passed_code in passed_codes
+        ],
         "prereg_count": (
             PreRegistered.query.filter_by(student_code=code).count()
             + PreRegisteredCourse.query.filter_by(student_code=code).count()
@@ -546,6 +582,22 @@ def planner():
         instructors_by_course.setdefault(item["course_code"], set()).add(
             item["instructor"]
         )
+    saved_course_codes = {
+        row.course_code
+        for row in SelectedCourse.query.filter_by(student_code=student_code)
+    }
+    unoffered_courses = [
+        course
+        for code, course in eligible_by_code.items()
+        if code in saved_course_codes and code not in offerings_by_course
+    ]
+    unoffered_courses.sort(
+        key=lambda course: (
+            course.term_number is None,
+            course.term_number or 0,
+            course.name,
+        )
+    )
 
     draft = (
         DraftPlan.query.filter_by(student_code=student_code)
@@ -579,6 +631,7 @@ def planner():
                 preferred_instructors,
                 student,
                 "student/planner.html",
+                unoffered_courses=unoffered_courses,
                 status=400,
             )
 
@@ -628,6 +681,7 @@ def planner():
         preferred_instructors,
         student,
         "student/planner.html",
+        unoffered_courses=unoffered_courses,
     )
 
 
@@ -757,7 +811,7 @@ def logout():
         _delete_student_data(session["student_code"])
     session.clear()
     flash("از حساب دانشجویی خارج شدید.", "success")
-    return redirect(url_for("student.login"))
+    return redirect(url_for("student.login_page"))
 
 
 def _flash_next(label, endpoint):
@@ -1010,6 +1064,7 @@ def _render_planner(
     preferred_instructors,
     student,
     template,
+    unoffered_courses=(),
     status=200,
 ):
     selected = [offering_data[item] for item in selected_ids if item in offering_data]
@@ -1045,6 +1100,11 @@ def _render_planner(
         if code not in priority_codes:
             other_groups.setdefault(items[0]["term_number"], []).append((code, items))
     planner_data = _planner_json(offerings_by_course, selected_ids, unit_limit)
+    try:
+        autosave_delay_ms = int(get_setting(PLANNER_AUTOSAVE_SECONDS_KEY, "1")) * 1000
+    except (TypeError, ValueError):
+        autosave_delay_ms = 1000
+    autosave_delay_ms = min(10000, max(1000, autosave_delay_ms))
     return (
         render_template(
             template,
@@ -1063,6 +1123,8 @@ def _render_planner(
             unit_limit=unit_limit,
             over_unit_limit=unit_count > unit_limit,
             instructor_filter=request.values.get("instructor_filter", ""),
+            unoffered_courses=unoffered_courses,
+            autosave_delay_ms=autosave_delay_ms,
         ),
         status,
     )

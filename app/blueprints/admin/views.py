@@ -1,6 +1,7 @@
 import re
 from functools import wraps
 import hmac
+from datetime import datetime
 from pathlib import Path
 
 from flask import (
@@ -28,6 +29,7 @@ from ...models import (
 from ...services.charts import (
     GUEST_MODE_KEY,
     HELP_KEY,
+    PLANNER_AUTOSAVE_SECONDS_KEY,
     get_setting,
     guest_mode_enabled,
     normalize_prefix,
@@ -153,6 +155,8 @@ def _handle_upload():
     except ExcelImportError as exc:
         db.session.rollback()
         return [_format_error(error) for error in exc.errors]
+    chart.updated_at = datetime.utcnow()
+    db.session.commit()
     flash(
         f"چارت «{chart.title}»: {imported['courses']} درس و {imported['offerings']} گروه بارگذاری شد.",
         "success",
@@ -205,13 +209,30 @@ def delete_chart(chart_id):
 @admin_required
 def settings():
     if request.method == "POST":
+        raw_delay = request.form.get("planner_autosave_seconds", "1")
+        try:
+            autosave_seconds = int(raw_delay)
+        except (TypeError, ValueError):
+            autosave_seconds = 0
+        if not 1 <= autosave_seconds <= 10:
+            flash("فاصلهٔ ذخیرهٔ خودکار باید بین ۱ تا ۱۰ ثانیه باشد.", "danger")
+            return redirect(url_for("admin.settings"))
         enabled = request.form.get("guest_mode") == "on"
         set_setting(GUEST_MODE_KEY, "1" if enabled else "0")
-        flash("ورود مهمان " + ("روشن شد." if enabled else "خاموش شد."), "success")
+        set_setting(PLANNER_AUTOSAVE_SECONDS_KEY, str(autosave_seconds))
+        flash("تنظیمات ذخیره شد.", "success")
         return redirect(url_for("admin.settings"))
     guests = Student.query.filter_by(is_guest=True).count()
+    try:
+        autosave_seconds = int(get_setting(PLANNER_AUTOSAVE_SECONDS_KEY, "1"))
+    except (TypeError, ValueError):
+        autosave_seconds = 1
+    autosave_seconds = min(10, max(1, autosave_seconds))
     return render_template(
-        "admin/settings.html", guest_mode=guest_mode_enabled(), guest_count=guests
+        "admin/settings.html",
+        guest_mode=guest_mode_enabled(),
+        guest_count=guests,
+        autosave_seconds=autosave_seconds,
     )
 
 
