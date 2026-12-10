@@ -4,7 +4,14 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{% block title %}ورود دانشجو{% endblock %}</title>
+  <script nonce="{{ csp_nonce() }}">
+    try {
+      const savedTheme = localStorage.getItem("theme");
+      document.documentElement.dataset.theme = savedTheme || (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
+    } catch (_error) {}
+  </script>
   <link href="{{ url_for('static', filename='vendor/bootstrap.rtl.min.css') }}" rel="stylesheet">
+  <link href="{{ url_for('static', filename='css/theme.css') }}" rel="stylesheet">
   <style>
     @font-face {
       font-family: Vazirmatn;
@@ -58,11 +65,11 @@
   </style>
 </head>
 <body>
-  <nav class="navbar bg-white mb-4 shadow-sm">
+  <nav class="navbar bg-white mb-4 shadow-sm student-navbar">
     <div class="container">
-      <a class="navbar-brand fw-bold" href="{{ url_for('student.home' if session.get('student_code') else 'student.login') }}">انتخاب واحد دانشجو</a>
+      <a class="navbar-brand fw-bold" href="{{ url_for('student.home' if session.get('student_code') else 'student.login_page') }}">انتخاب واحد دانشجو</a>
       {% if session.get('student_code') %}
-      <div class="d-flex flex-wrap align-items-center gap-2 gap-md-3">
+      <nav class="student-nav-links d-flex flex-wrap align-items-center gap-2 gap-md-3" aria-label="پیمایش اصلی">
         <a class="link-primary text-decoration-none" href="{{ url_for('student.home') }}">صفحه اصلی</a>
         <a class="link-primary text-decoration-none" href="{{ url_for('student.data_entry') }}">ورود اطلاعات</a>
         <a class="link-primary text-decoration-none" href="{{ url_for('student.profile') }}">اطلاعات تحصیلی</a>
@@ -73,7 +80,12 @@
           <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
           <button class="btn btn-outline-secondary btn-sm" type="submit">خروج</button>
         </form>
-      </div>
+        <button class="btn btn-outline-secondary btn-sm theme-toggle" type="button" id="theme-toggle"
+                aria-label="تغییر پوستهٔ رنگی">حالت شب</button>
+      </nav>
+      {% else %}
+      <button class="btn btn-outline-secondary btn-sm theme-toggle" type="button" id="theme-toggle"
+              aria-label="تغییر پوستهٔ رنگی">حالت شب</button>
       {% endif %}
     </div>
   </nav>
@@ -96,6 +108,12 @@
     {% endwith %}
     {% block content %}{% endblock %}
   </main>
+  <footer class="site-footer py-3">
+    <div class="container d-flex flex-wrap justify-content-between align-items-center gap-2 small">
+      <span>سامانهٔ برنامه‌ریز انتخاب واحد · برای برنامه‌ریزی آموزشی</span>
+      <a href="{{ url_for('student.help_page') }}">راهنما و پشتیبانی</a>
+    </div>
+  </footer>
   <script src="{{ url_for('static', filename='js/common.js') }}"></script>
 </body>
 </html>

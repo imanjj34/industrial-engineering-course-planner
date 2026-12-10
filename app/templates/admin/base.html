@@ -4,7 +4,14 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{% block title %}پنل مدیریت{% endblock %}</title>
+  <script nonce="{{ csp_nonce() }}">
+    try {
+      const savedTheme = localStorage.getItem("theme");
+      document.documentElement.dataset.theme = savedTheme || (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
+    } catch (_error) {}
+  </script>
   <link href="{{ url_for('static', filename='vendor/bootstrap.rtl.min.css') }}" rel="stylesheet">
+  <link href="{{ url_for('static', filename='css/theme.css') }}" rel="stylesheet">
   <style>
     @font-face {
       font-family: Vazirmatn;
@@ -16,11 +23,11 @@
   </style>
 </head>
 <body>
-  <nav class="navbar navbar-expand bg-white mb-4">
+  <nav class="navbar navbar-expand bg-white mb-4 admin-navbar">
     <div class="container">
       <a class="navbar-brand fw-bold" href="{{ url_for('admin.upload') }}">پنل مدیریت</a>
       {% if session.get('admin_authenticated') %}
-      <div class="d-flex align-items-center gap-3">
+      <div class="d-flex flex-wrap align-items-center gap-2 gap-md-3">
         <a class="nav-link" href="{{ url_for('admin.upload') }}">چارت‌ها</a>
         <a class="nav-link" href="{{ url_for('admin.help_editor') }}">راهنمای گلستان</a>
         <a class="nav-link" href="{{ url_for('admin.settings') }}">تنظیمات</a>
@@ -29,7 +36,12 @@
           <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
           <button class="btn btn-outline-secondary btn-sm" type="submit">خروج</button>
         </form>
+        <button class="btn btn-outline-secondary btn-sm theme-toggle" type="button" id="theme-toggle"
+                aria-label="تغییر پوستهٔ رنگی">حالت شب</button>
       </div>
+      {% else %}
+      <button class="btn btn-outline-secondary btn-sm theme-toggle" type="button" id="theme-toggle"
+              aria-label="تغییر پوستهٔ رنگی">حالت شب</button>
       {% endif %}
     </div>
   </nav>
@@ -41,6 +53,12 @@
     {% endwith %}
     {% block content %}{% endblock %}
   </main>
+  <footer class="site-footer py-3">
+    <div class="container d-flex flex-wrap justify-content-between align-items-center gap-2 small">
+      <span>سامانهٔ برنامه‌ریز انتخاب واحد · پنل مدیریت</span>
+      <a href="{{ url_for('student.help_page') }}">راهنمای سامانه</a>
+    </div>
+  </footer>
   <script src="{{ url_for('static', filename='js/common.js') }}"></script>
 </body>
 </html>

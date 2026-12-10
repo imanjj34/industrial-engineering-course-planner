@@ -29,7 +29,6 @@
         {% for exam in offering.exams %}
         <span class="d-block small text-secondary">امتحان: {{ exam.date_fa }} · {{ exam.start_time.strftime("%H:%M") }} تا {{ exam.end_time.strftime("%H:%M") }}</span>
         {% endfor %}
-        <span class="small text-secondary">روشن = این درس در برنامه باشد</span>
       </label>
     </div>
     {% else %}
