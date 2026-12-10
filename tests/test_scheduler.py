@@ -104,8 +104,8 @@ def test_exam_conflicts_include_date_and_are_returned_after_class_conflicts():
     assert exam_conflict["end_time"] == time(11)
 
 
-def _csrf_token(client):
-    response = client.get("/")
+def _csrf_token(client, url="/planner"):
+    response = client.get(url)
     match = re.search(rb'name="csrf_token" value="([^"]+)"', response.data)
     assert match
     return match.group(1).decode()
@@ -114,7 +114,7 @@ def _csrf_token(client):
 def _login(client):
     client.post(
         "/",
-        data={"csrf_token": _csrf_token(client), "student_code": "12345678"},
+        data={"csrf_token": _csrf_token(client, "/"), "student_code": "12345678"},
     )
 
 

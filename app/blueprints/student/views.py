@@ -81,27 +81,17 @@ def student_required(view):
         student_code = session.get("student_code")
         if not student_code or db.session.get(Student, student_code) is None:
             session.clear()
-            return redirect(url_for("student.login_page"))
+            return redirect(url_for("student.login"))
         return view(*args, **kwargs)
 
     return wrapped
 
 
 @student_bp.route("/", methods=("GET", "POST"))
+@student_bp.route("/login", methods=("GET", "POST"))
 @limiter.limit("5 per minute", methods=("POST",))
 @limiter.limit("100 per day", methods=("POST",))
 def login():
-    return _student_login()
-
-
-@student_bp.route("/login", methods=("GET", "POST"), endpoint="login_page")
-@limiter.limit("5 per minute", methods=("POST",))
-@limiter.limit("100 per day", methods=("POST",))
-def login_page():
-    return _student_login()
-
-
-def _student_login():
     if request.method == "GET" and session.get("student_code"):
         if db.session.get(Student, session["student_code"]) is not None:
             return redirect(url_for("student.home"))
@@ -134,7 +124,7 @@ def guest_login():
     """Temporary account without a student code (admin can switch it off)."""
     if not guest_mode_enabled():
         flash("ورود مهمان فعال نیست.", "danger")
-        return redirect(url_for("student.login_page"))
+        return redirect(url_for("student.login"))
     _purge_old_guests()
     code = "guest-" + secrets.token_hex(8)
     db.session.add(Student(student_code=code, is_guest=True))
@@ -817,7 +807,7 @@ def logout():
         _delete_student_data(session["student_code"])
     session.clear()
     flash("از حساب دانشجویی خارج شدید.", "success")
-    return redirect(url_for("student.login_page"))
+    return redirect(url_for("student.login"))
 
 
 def _flash_next(label, endpoint):

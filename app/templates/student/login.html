@@ -7,7 +7,7 @@
       <div class="card-body p-4 p-md-5">
         <h1 class="h4 mb-2">ورود دانشجو</h1>
         <p class="text-secondary mb-4">برای ادامه، کد دانشجویی خود را وارد کنید.</p>
-        <form method="post" action="{{ url_for('student.login_page') }}" novalidate>
+        <form method="post" action="{{ url_for('student.login') }}" novalidate>
           <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
           <label class="form-label" for="student_code">کد دانشجویی</label>
           <input class="form-control form-control-lg mb-3" id="student_code" name="student_code"

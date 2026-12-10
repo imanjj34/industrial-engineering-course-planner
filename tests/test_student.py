@@ -807,6 +807,20 @@ def test_student_code_must_be_exactly_eight_digits(student_app):
     assert login(client, "12345678").status_code == 302
 
 
+def test_login_rate_limit_is_shared_between_login_paths(student_app):
+    client = student_app.test_client()
+    token = csrf_token(client)
+    for path in ("/", "/login", "/", "/login", "/"):
+        response = client.post(
+            path, data={"csrf_token": token, "student_code": "invalid"}
+        )
+        assert response.status_code == 200
+    blocked = client.post(
+        "/login", data={"csrf_token": token, "student_code": "invalid"}
+    )
+    assert blocked.status_code == 429
+
+
 def test_chart_is_detected_from_the_first_three_digits_of_the_code(student_app):
     with student_app.app_context():
         db.session.add(Chart(id=2, title="ورودی ۱۴۰۳", entry_prefix="403"))
@@ -859,7 +873,7 @@ def test_guest_mode_is_off_by_default_and_creates_a_temporary_account(student_ap
     client = student_app.test_client()
     assert "ورود به‌عنوان مهمان" not in client.get("/").get_data(as_text=True)
     denied = client.post("/guest", data={"csrf_token": csrf_token(client)})
-    assert denied.status_code == 302 and denied.location.endswith("/")
+    assert denied.status_code == 302 and denied.location.endswith("/login")
     with student_app.app_context():
         set_setting("guest_mode", "1")
     assert "ورود به‌عنوان مهمان" in client.get("/").get_data(as_text=True)

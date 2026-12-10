@@ -181,8 +181,9 @@ html[data-theme="dark"] .home-stat + .home-stat { border-top: 1px solid var(--ap
 .group-menu > summary { display: flex; align-items: flex-start; justify-content: space-between; gap: .75rem; }
 .group-menu > summary::after { content: "⌄"; flex: 0 0 auto; color: var(--app-muted); font-size: 1.2rem; line-height: 1; }
 .group-menu[open] > summary::after { content: "⌃"; }
-.single-group { display: flex; align-items: center; justify-content: center; gap: .75rem; direction: ltr; }
-.single-group .offering-radio { float: none; flex: 0 0 auto; margin: 0; }
+.single-group { display: flex; align-items: center; justify-content: center; gap: .75rem; padding: .5rem !important; direction: ltr; }
+.single-group .offering-radio { float: none; flex: 0 0 auto; margin: 0; background-position: left center; }
+.single-group .offering-radio:checked { background-position: right center; }
 .single-group .form-check-label { direction: rtl; text-align: right; }
 .home-stat dd { overflow-wrap: anywhere; }
 .site-footer { border-top: 1px solid var(--app-border); background: var(--app-surface); color: var(--app-muted); }

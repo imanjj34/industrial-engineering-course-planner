@@ -67,7 +67,7 @@
 <body>
   <nav class="navbar bg-white mb-4 shadow-sm student-navbar">
     <div class="container">
-      <a class="navbar-brand fw-bold" href="{{ url_for('student.home' if session.get('student_code') else 'student.login_page') }}">انتخاب واحد دانشجو</a>
+      <a class="navbar-brand fw-bold" href="{{ url_for('student.home' if session.get('student_code') else 'student.login') }}">انتخاب واحد دانشجو</a>
       {% if session.get('student_code') %}
       <nav class="student-nav-links d-flex flex-wrap align-items-center gap-2 gap-md-3" aria-label="پیمایش اصلی">
         <a class="link-primary text-decoration-none" href="{{ url_for('student.home') }}">صفحه اصلی</a>
