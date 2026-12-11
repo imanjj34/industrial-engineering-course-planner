@@ -12,6 +12,10 @@ class Chart(db.Model):
     title = db.Column(db.String(200), nullable=False)
     # first three digits of the student code (e.g. "403"); used for auto-detection
     entry_prefix = db.Column(db.String(3), unique=True, nullable=True)
+    # units of elective courses this chart requires (None = the global default, 22)
+    elective_units = db.Column(db.Integer, nullable=True)
+    # elective units this chart requires; empty = the app default (22)
+    elective_units = db.Column(db.Integer, nullable=True)
     updated_at = db.Column(
         db.DateTime, nullable=False, default=datetime.utcnow, onupdate=datetime.utcnow
     )

@@ -1,0 +1,83 @@
+/* ==========================================================================
+   Colour tokens: light and dark.  Edit colours HERE (see docs/CUSTOMIZE.md).
+
+   Dark palette = a blend of three public design systems:
+   - Material Design dark theme: dark grey surface (not pure black), desaturated
+     accents, off-white text, WCAG AA (>= 4.5:1) on every surface;
+   - GitHub Primer dark: page #0d1117, raised surface #161b22, borders #30363d,
+     text #e6edf3, muted #9198a1, accent #58a6ff;
+   - Apple HIG: "base" and "elevated" backgrounds - raised things are lighter.
+   ========================================================================== */
+:root,
+[data-bs-theme="light"] {
+  color-scheme: light;
+  --app-bg: #f4f6fb;
+  --app-surface: #ffffff;
+  --app-surface-2: #f2f4f7;      /* table heads, soft panels */
+  --app-border: #e4e7ec;
+  --app-text: #172b4d;
+  --app-muted: #475467;
+  --app-link: #0b5ed7;
+  --app-primary: #0d6efd;
+  --app-danger: #b42318;
+  --app-success: #067647;
+  --app-warning: #b54708;
+  --app-shadow: 0 .15rem .6rem #172b4d14;
+  --app-switch-off: #98a2b3;
+  --app-knob: #ffffff;
+
+  /* course types: --tc = text/border colour, --tb = tinted background */
+  --type-main: #b42318;       --type-main-bg: #fef3f2;
+  --type-base: #175cd3;       --type-base-bg: #eff8ff;
+  --type-general: #067647;    --type-general-bg: #ecfdf3;
+  --type-elective: #b54708;   --type-elective-bg: #fffaeb;
+  --type-skill: #6941c6;      --type-skill-bg: #f4f3ff;
+  --type-internship: #475467; --type-internship-bg: #f2f4f7;
+  --type-unknown: #475467;    --type-unknown-bg: #ffffff;
+
+  --bs-body-bg: var(--app-bg);
+  --bs-body-color: var(--app-text);
+  --bs-secondary-color: var(--app-muted);
+  --bs-border-color: var(--app-border);
+}
+
+[data-bs-theme="dark"] {
+  color-scheme: dark;
+  --app-bg: #0d1117;
+  --app-surface: #161b22;
+  --app-surface-2: #1c2128;
+  --app-border: #30363d;
+  --app-text: #e6edf3;           /* 14.6:1 on surface */
+  --app-muted: #9198a1;          /*  5.9:1 on surface */
+  --app-link: #58a6ff;           /*  6.8:1 on surface */
+  --app-primary: #1f6feb;        /* white text on it: 4.6:1 */
+  --app-danger: #ff7b72;
+  --app-success: #56d364;
+  --app-warning: #e3b341;
+  --app-shadow: 0 .15rem .75rem #01040999;
+  --app-switch-off: #484f58;
+  --app-knob: #e6edf3;
+
+  /* desaturated, lighter accents (4.8 - 6.8:1 on their tinted background) */
+  --type-main: #ff7b72;       --type-main-bg: rgba(255, 123, 114, .14);
+  --type-base: #79c0ff;       --type-base-bg: rgba(121, 192, 255, .14);
+  --type-general: #56d364;    --type-general-bg: rgba(86, 211, 100, .14);
+  --type-elective: #ffa657;   --type-elective-bg: rgba(255, 166, 87, .14);
+  --type-skill: #d2a8ff;      --type-skill-bg: rgba(210, 168, 255, .14);
+  --type-internship: #9198a1; --type-internship-bg: rgba(145, 152, 161, .14);
+  --type-unknown: #9198a1;    --type-unknown-bg: transparent;
+
+  --bs-body-bg: var(--app-bg);
+  --bs-body-bg-rgb: 13, 17, 23;
+  --bs-body-color: var(--app-text);
+  --bs-body-color-rgb: 230, 237, 243;
+  --bs-emphasis-color: #f0f6fc;
+  --bs-secondary-color: var(--app-muted);
+  --bs-secondary-bg: var(--app-surface-2);
+  --bs-tertiary-bg: var(--app-surface);
+  --bs-border-color: var(--app-border);
+  --bs-link-color: var(--app-link);
+  --bs-link-color-rgb: 88, 166, 255;
+  --bs-link-hover-color: #79c0ff;
+  --bs-link-hover-color-rgb: 121, 192, 255;
+}

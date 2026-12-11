@@ -105,7 +105,8 @@ def test_exam_conflicts_include_date_and_are_returned_after_class_conflicts():
 
 
 def _csrf_token(client):
-    response = client.get("/")
+    # a logged-in client is redirected home; every logged-in page has a form with the token
+    response = client.get("/login", follow_redirects=True)
     match = re.search(rb'name="csrf_token" value="([^"]+)"', response.data)
     assert match
     return match.group(1).decode()
@@ -113,7 +114,7 @@ def _csrf_token(client):
 
 def _login(client):
     client.post(
-        "/",
+        "/login",
         data={"csrf_token": _csrf_token(client), "student_code": "12345678"},
     )
 
@@ -357,3 +358,85 @@ def test_autosave_returns_json_and_leaves_no_flash_message_behind(scheduler_app)
     assert "پیش‌نویس" not in page and "ذخیره نشد" not in page          # nothing queued for the next page
     with scheduler_app.app_context():
         assert DraftPlan.query.one().plan_data["offering_ids"] == [ids[0]]
+
+
+# ---- planner details: switch layout, chevron/count, unoffered courses, autosave delay ----
+
+def _single_group_course(app, code="6666666"):
+    with app.app_context():
+        db.session.add(Course(code=code, name="تک گروهی", total_units=2, course_type="اصلی", term_number=1))
+        db.session.flush()
+        offering = Offering(course_code=code, group_number="01", instructor="استاد تک")
+        db.session.add(offering)
+        db.session.flush()
+        db.session.add(Session(offering_id=offering.id, day="شنبه", start_time=time(8), end_time=time(10)))
+        db.session.commit()
+
+
+def test_single_group_switch_sits_last_in_its_box_with_no_explanation_text(scheduler_app):
+    _single_group_course(scheduler_app)
+    client = scheduler_app.test_client()
+    _login(client)
+    html = client.get("/planner").get_data(as_text=True)
+    box = html[html.index('class="single-group offering-choice"'):]
+    box = box[: box.index("</label>") + len("</label>")]
+    assert box.index('class="single-text"') < box.index('class="course-switch"')     # switch after the text -> left in RTL
+    assert 'role="switch"' in box and 'class="switch-ui"' in box
+    assert "روشن =" not in html and "این درس در برنامه باشد" not in html
+
+
+def test_group_menu_shows_how_many_groups_it_holds(scheduler_app):
+    _two_group_course(scheduler_app)
+    client = scheduler_app.test_client()
+    _login(client)
+    html = client.get("/planner").get_data(as_text=True)
+    card = html[html.index('data-course="7777777"'):]
+    card = card[: card.index("</summary>")]
+    assert 'class="menu-text"' in card and "2 گروه" in card
+
+
+def test_saved_course_without_any_group_is_listed_with_an_explanation(scheduler_app):
+    from app.models import SelectedCourse
+
+    client = scheduler_app.test_client()
+    _login(client)                                          # creates the student
+    with scheduler_app.app_context():
+        db.session.add(Course(code="8888888", name="درس بدون گروه", total_units=2, course_type="اصلی", term_number=3))
+        db.session.commit()
+        db.session.add(SelectedCourse(student_code="12345678", course_code="8888888"))
+        db.session.commit()
+    html = client.get("/planner").get_data(as_text=True)
+    card = html[html.index('data-course="8888888"'):]
+    card = card[: card.index("</section>")]
+    assert "درس بدون گروه" in card
+    assert "هیچ گروه درسی برای این درس در این ترم در نظر گرفته نشده است" in card
+    assert 'type="radio"' not in card and 'type="checkbox"' not in card      # nothing to choose
+
+
+def test_unsaved_courses_without_groups_are_not_listed(scheduler_app):
+    with scheduler_app.app_context():
+        db.session.add(Course(code="8888888", name="درس بدون گروه", total_units=2, course_type="اصلی", term_number=3))
+        db.session.commit()
+    client = scheduler_app.test_client()
+    _login(client)
+    assert "درس بدون گروه" not in client.get("/planner").get_data(as_text=True)
+
+
+def test_planner_autosave_delay_comes_from_the_admin_setting(scheduler_app):
+    import json
+    import re
+
+    from app.services.charts import set_setting
+
+    client = scheduler_app.test_client()
+    _login(client)
+
+    def delay():
+        html = client.get("/planner").get_data(as_text=True)
+        blob = re.search(r'id="planner-data">(.*?)</script>', html, re.S).group(1)
+        return json.loads(blob)["autosave_ms"]
+
+    assert delay() == 1000
+    with scheduler_app.app_context():
+        set_setting("autosave_seconds", "5")
+    assert delay() == 5000

@@ -44,8 +44,8 @@ def student_app():
         db.drop_all()
 
 
-def csrf_token(client, url="/"):
-    response = client.get(url)
+def csrf_token(client, url="/login"):
+    response = client.get(url, follow_redirects=True)   # logged-in clients are sent home
     match = re.search(rb'name="csrf_token" value="([^"]+)"', response.data)
     assert match
     return match.group(1).decode()
@@ -53,7 +53,7 @@ def csrf_token(client, url="/"):
 
 def login(client, student_code="12345678"):
     return client.post(
-        "/",
+        "/login",
         data={"csrf_token": csrf_token(client), "student_code": student_code},
     )
 
@@ -61,7 +61,7 @@ def login(client, student_code="12345678"):
 def test_student_login_validates_code_and_uses_a_fresh_secure_session(student_app):
     client = student_app.test_client()
     invalid = client.post(
-        "/",
+        "/login",
         data={"csrf_token": csrf_token(client), "student_code": "1234"},
     )
     assert invalid.status_code == 200
@@ -81,15 +81,15 @@ def test_student_login_validates_code_and_uses_a_fresh_secure_session(student_ap
 
 def test_login_is_csrf_protected_and_rate_limited(student_app):
     client = student_app.test_client()
-    assert client.post("/", data={"student_code": "12345678"}).status_code == 400
+    assert client.post("/login", data={"student_code": "12345678"}).status_code == 400
     token = csrf_token(client)
     for _ in range(5):
         response = client.post(
-            "/", data={"csrf_token": token, "student_code": "invalid"}
+            "/login", data={"csrf_token": token, "student_code": "invalid"}
         )
         assert response.status_code == 200
     assert (
-        client.post("/", data={"csrf_token": token, "student_code": "invalid"}).status_code
+        client.post("/login", data={"csrf_token": token, "student_code": "invalid"}).status_code
         == 429
     )
 
@@ -742,7 +742,7 @@ def test_week_parity_is_shown_in_persian_not_as_even_odd(student_app):
 def test_student_code_must_be_exactly_eight_digits(student_app):
     client = student_app.test_client()
     for bad in ("1234567", "123456789", "abcdefgh", "1234 567"):
-        response = client.post("/", data={"csrf_token": csrf_token(client), "student_code": bad})
+        response = client.post("/login", data={"csrf_token": csrf_token(client), "student_code": bad})
         assert response.status_code == 200 and "دقیقاً ۸ رقم".encode() in response.data
     assert login(client, "12345678").status_code == 302
 
@@ -797,12 +797,12 @@ def test_guest_mode_is_off_by_default_and_creates_a_temporary_account(student_ap
     from app.services.charts import set_setting
 
     client = student_app.test_client()
-    assert "ورود به‌عنوان مهمان" not in client.get("/").get_data(as_text=True)
+    assert "ورود به‌عنوان مهمان" not in client.get("/login").get_data(as_text=True)
     denied = client.post("/guest", data={"csrf_token": csrf_token(client)})
-    assert denied.status_code == 302 and denied.location.endswith("/")
+    assert denied.status_code == 302 and denied.location.endswith("/login")
     with student_app.app_context():
         set_setting("guest_mode", "1")
-    assert "ورود به‌عنوان مهمان" in client.get("/").get_data(as_text=True)
+    assert "ورود به‌عنوان مهمان" in client.get("/login").get_data(as_text=True)
     ok = client.post("/guest", data={"csrf_token": csrf_token(client)})
     assert ok.status_code == 302
     with student_app.app_context():
@@ -830,3 +830,189 @@ def test_old_guest_accounts_are_purged_on_the_next_guest_login(student_app):
     with student_app.app_context():
         assert db.session.get(Student, "guest-old") is None
         assert PassedCourse.query.filter_by(student_code="guest-old").count() == 0
+
+
+# ---- /login, "/" redirect, next=, unknown addresses ----
+
+def test_root_goes_to_login_without_a_cookie_and_home_with_one(student_app):
+    client = student_app.test_client()
+    first = client.get("/")
+    assert first.status_code == 302 and first.location.endswith("/login")
+    login(client)
+    again = client.get("/")
+    assert again.status_code == 302 and again.location.endswith("/home")
+    assert client.get("/login").location.endswith("/home")             # already signed in
+
+
+def test_unknown_addresses_without_a_cookie_land_on_the_login_page(student_app):
+    client = student_app.test_client()
+    for url in ("/no-such-page", "/courses/../x", "/planner/anything"):
+        response = client.get(url)
+        assert response.status_code == 302 and response.location.endswith("/login")
+    login(client)
+    assert client.get("/no-such-page").status_code == 404                  # signed in: a real 404 page
+
+
+def test_login_returns_to_the_page_that_was_asked_for_but_never_to_another_site(student_app):
+    client = student_app.test_client()
+    first = client.get("/planner")
+    assert first.location.endswith("/login?next=/planner")
+    token = csrf_token(client)
+    done = client.post("/login?next=/planner", data={"csrf_token": token, "student_code": "12345678"})
+    assert done.location.endswith("/planner")
+    other = student_app.test_client()
+    result = other.post("/login", query_string={"next": "https://evil.example/"},
+                        data={"csrf_token": csrf_token(other), "student_code": "12345678"})
+    assert result.location.endswith("/home")
+
+
+def test_safe_next_only_accepts_same_site_paths():
+    from app.blueprints.student.views import _safe_next
+
+    for evil in ("https://evil.example/", "//evil.example", "/\\evil.example", "/login", "/logout",
+                 "javascript:alert(1)", "evil.example", "", None):
+        assert _safe_next(evil) is None, evil
+    assert _safe_next("/planner") == "/planner"
+    assert _safe_next("/courses?x=1") == "/courses?x=1"
+
+
+def test_login_page_has_no_helper_text_under_the_code_field(student_app):
+    html = student_app.test_client().get("/login").get_data(as_text=True)
+    assert "مثل 40343363" not in html and 'maxlength="8"' in html
+
+
+# ---- addresses: / and /login, ?next=, unknown URLs ----
+
+def test_root_address_sends_visitors_to_login_or_home(student_app):
+    client = student_app.test_client()
+    first = client.get("/")
+    assert first.status_code == 302 and first.location.endswith("/login")
+    login(client)
+    again = client.get("/")
+    assert again.status_code == 302 and again.location.endswith("/home")
+    assert client.get("/login").location.endswith("/home")          # already logged in
+
+
+def test_protected_page_without_cookie_goes_to_login_and_comes_back_after_it(student_app):
+    client = student_app.test_client()
+    moved = client.get("/courses")
+    assert moved.status_code == 302 and moved.location.endswith("/login?next=/courses")
+    token = csrf_token(client)
+    done = client.post("/login?next=/courses", data={"csrf_token": token, "student_code": "12345678"})
+    assert done.status_code == 302 and done.location.endswith("/courses")
+
+
+@pytest.mark.parametrize("bad", ["https://evil.example/", "//evil.example", "/\\evil", "/logout", "javascript:alert(1)"])
+def test_next_parameter_cannot_redirect_off_site(student_app, bad):
+    client = student_app.test_client()
+    token = csrf_token(client)
+    done = client.post("/login", query_string={"next": bad}, data={"csrf_token": token, "student_code": "12345678"})
+    assert done.status_code == 302 and done.location.endswith("/home")
+
+
+def test_unknown_address_without_cookie_lands_on_login_and_with_cookie_shows_404(student_app):
+    client = student_app.test_client()
+    nowhere = client.get("/no/such/page")
+    assert nowhere.status_code == 302 and nowhere.location.endswith("/login")
+    login(client)
+    page = client.get("/no/such/page")
+    assert page.status_code == 404 and "صفحه پیدا نشد".encode() in page.data
+
+
+def test_login_page_has_no_helper_text_under_the_code_field(student_app):
+    html = student_app.test_client().get("/login").get_data(as_text=True)
+    assert "مثل 40343363" not in html and "کد باید دقیقاً" not in html
+    assert 'maxlength="8"' in html                      # the limit itself stays
+
+
+def test_every_page_has_theme_toggle_footer_and_mobile_menu(student_app):
+    client = student_app.test_client()
+    login(client)
+    for url in ("/home", "/data", "/profile", "/help", "/login"):
+        html = client.get(url, follow_redirects=True).get_data(as_text=True)
+        assert "data-theme-toggle" in html and 'class="app-footer"' in html
+        assert 'data-bs-theme="' in html and 'name="color-scheme"' in html
+    assert "data-nav-toggle" in client.get("/home").get_data(as_text=True)
+
+
+# ---- data page summary, elective units from the database, chart override ----
+
+def _transcript_imported(student_app, code="12345678"):
+    from datetime import datetime
+
+    with student_app.app_context():
+        db.session.add_all([
+            Course(code="1111111", name="ریاضی", total_units=3, course_type="پایه", term_number=1),
+            Course(code="2222222", name="اختیاری الف", total_units=2, course_type="اختیاری"),
+        ])
+        student = db.session.get(Student, code)
+        student.transcript_at = datetime(2026, 12, 7, 10, 10)
+        student.previous_gpa = 17.5
+        student.current_term = 3
+        student.passed_units = 5
+        db.session.add_all([PassedCourse(student_code=code, course_code="1111111"),
+                            PassedCourse(student_code=code, course_code="2222222")])
+        db.session.commit()
+
+
+def test_data_page_summary_is_below_the_upload_forms_and_shows_units_with_a_breakdown(student_app):
+    client = student_app.test_client()
+    login(client)
+    _transcript_imported(student_app)
+    html = client.get("/data").get_data(as_text=True)
+    assert html.index('name="pdf"') < html.index('id="entered-title"')          # moved to the bottom
+    table = html[html.index('id="entered-title"'):]
+    table = table[: table.index("</section>")]
+    assert "واحد گذرانده" in table and "5 واحد" in table
+    assert "پایه 3/3" in table and "اختیاری 2/22" in table
+
+
+def test_elective_requirement_comes_from_the_chart_row_in_the_database(student_app):
+    client = student_app.test_client()
+    login(client)
+    _transcript_imported(student_app)
+    with student_app.app_context():
+        db.session.get(Chart, 1).elective_units = 18
+        db.session.commit()
+    assert "اختیاری 2/18" in client.get("/data").get_data(as_text=True)
+    assert "2 از 18" in client.get("/home").get_data(as_text=True).replace("  ", " ")
+
+
+def test_home_shows_the_catalog_update_date_set_by_the_admin_upload(student_app):
+    from datetime import datetime
+
+    client = student_app.test_client()
+    login(client)
+    _transcript_imported(student_app)
+    with student_app.app_context():
+        db.session.get(Chart, 1).updated_at = datetime(2026, 12, 7, 10, 10)
+        db.session.commit()
+    html = client.get("/home").get_data(as_text=True)
+    assert "آخرین به‌روزرسانی فهرست دروس و گروه‌ها" in html and "1405/09/16 13:40" in html
+    assert html.index('aria-label="مراحل کار"') < html.index('aria-labelledby="progress-title"') < html.index('aria-label="وضعیت تحصیلی"')
+
+
+def test_a_chosen_chart_can_be_overridden_and_reset_to_the_automatic_one(student_app):
+    with student_app.app_context():
+        db.session.add(Chart(id=2, title="ورودی ۱۴۰۳", entry_prefix="403"))
+        db.session.commit()
+    client = student_app.test_client()
+    login(client, "40343363")                                   # auto -> chart 2
+    token = csrf_token(client, "/profile")
+    client.post("/profile/chart", data={"csrf_token": token, "chart_id": "1"})
+    with student_app.app_context():
+        assert db.session.get(Student, "40343363").chart_id == 1       # manual override wins
+    page = client.get("/profile").get_data(as_text=True)
+    assert "بازگشت به چارت خودکار" in page                              # offered while it differs
+    client.post("/profile/chart", data={"csrf_token": token, "action": "auto"})
+    with student_app.app_context():
+        assert db.session.get(Student, "40343363").chart_id == 2
+    assert "بازگشت به چارت خودکار" not in client.get("/profile").get_data(as_text=True)
+
+
+def test_reset_to_automatic_without_a_matching_chart_explains_why(student_app):
+    client = student_app.test_client()
+    login(client, "50043363")                                           # nothing for 500
+    response = client.post("/profile/chart", data={"csrf_token": csrf_token(client, "/profile"), "action": "auto"},
+                           follow_redirects=True)
+    assert "چارتی ثبت نشده" in response.get_data(as_text=True)

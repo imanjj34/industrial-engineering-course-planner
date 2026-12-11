@@ -285,10 +285,10 @@ def test_guest_mode_switch_in_the_admin_panel(admin_app):
     login(client)
     with admin_app.app_context():
         assert guest_mode_enabled() is False
-    client.post("/admin/settings", data={"csrf_token": csrf_token(client, "/admin/settings"), "guest_mode": "on"})
+    client.post("/admin/settings", data={"csrf_token": csrf_token(client, "/admin/settings"), "guest_mode": "on", "autosave_seconds": "5"})
     with admin_app.app_context():
         assert guest_mode_enabled() is True
-    client.post("/admin/settings", data={"csrf_token": csrf_token(client, "/admin/settings")})
+    client.post("/admin/settings", data={"csrf_token": csrf_token(client, "/admin/settings"), "autosave_seconds": "5"})
     with admin_app.app_context():
         assert guest_mode_enabled() is False
 
@@ -331,3 +331,36 @@ def test_help_markdown_can_be_uploaded_previewed_and_reset(admin_app):
     assert "فقط فایل".encode() in wrong.data
     client.post("/admin/help", data={"csrf_token": token, "action": "reset"})
     assert "از فایل" not in admin_app.test_client().get("/help").get_data(as_text=True)
+
+
+def test_autosave_interval_is_an_admin_setting_with_limits(admin_app):
+    from app.services.charts import autosave_seconds
+
+    client = admin_app.test_client()
+    login(client)
+    token = csrf_token(client, "/admin/settings")
+    with admin_app.app_context():
+        assert autosave_seconds() == 1                      # default
+    client.post("/admin/settings", data={"csrf_token": token, "autosave_seconds": "7"})
+    with admin_app.app_context():
+        assert autosave_seconds() == 7
+    for bad in ("0", "31", "abc", ""):
+        rejected = client.post("/admin/settings", data={"csrf_token": token, "autosave_seconds": bad}, follow_redirects=True)
+        assert "بین 1 تا 30".encode() in rejected.data
+    with admin_app.app_context():
+        assert autosave_seconds() == 7                      # unchanged by invalid input
+
+
+def test_elective_units_are_stored_per_chart_and_validated(admin_app, tmp_path):
+    from app.models import Chart
+
+    sample = generate_sample_excel(tmp_path / "term.xlsx")
+    client = admin_app.test_client()
+    login(client)
+    _upload(client, sample, chart_id="new", entry_prefix="403", title="الف", elective_units="18")
+    _upload(client, sample, chart_id="new", entry_prefix="404", title="ب")
+    bad = _upload(client, sample, chart_id="new", entry_prefix="405", title="ج", elective_units="999")
+    assert "بین ۰ تا ۸۰".encode() in bad.data
+    with admin_app.app_context():
+        values = {c.entry_prefix: c.elective_units for c in Chart.query.all()}
+    assert values == {"403": 18, "404": None}

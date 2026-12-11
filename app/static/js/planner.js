@@ -10,7 +10,7 @@
   const form = document.getElementById("planner-form");
   const MIN_LANE_HEIGHT = 76;     // px; rows grow when a block needs more room
   const HOUR_PX = 88;             // 5.5rem per hour column
-  const LINE_PX = 15;
+  const LINE_PX = 17;
 
   const dayKey = (day) => day.replace(/[\u200c\s]/g, "");
   const toMinutes = (time) => {
@@ -128,7 +128,7 @@
   // Lines a block needs to show everything: the name wraps, then group, time, week.
   function neededHeight(name, minutes, hasParity) {
     const width = Math.max(30, (minutes / 60) * HOUR_PX - 14);
-    const perLine = Math.max(4, Math.floor(width / 6.2));
+    const perLine = Math.max(4, Math.floor(width / 7.4));
     const lines = Math.ceil(name.length / perLine) + 2 + (hasParity ? 1 : 0);
     return lines * LINE_PX + 10;
   }
@@ -172,6 +172,7 @@
     table.append(head);
 
     const span = axis.to - axis.from;
+    const laidOut = [];   // measured after layout so no text is ever clipped
     rows.forEach((row) => {
       const laneEnds = [];
       row.items.sort((x, y) => x.start - y.start || x.end - y.end);
@@ -192,6 +193,8 @@
       const line = el("div", "tl-row");
       line.append(el("div", "tl-label", row.label));
       const track = el("div", "tl-track");
+      const placed = { track, laneHeight, lanes: laneEnds.length, blocks: [] };
+      laidOut.push(placed);
       track.style.height = `${Math.max(1, laneEnds.length) * laneHeight}px`;
       for (let i = 0; i < axis.hours; i += 1) {
         const cell = el("div", "tl-cell");
@@ -213,12 +216,25 @@
         block.append(el("div", "", `${item.session.start} تا ${item.session.end}`));
         if (item.session.parity) block.append(el("div", "", `هفته ${item.session.parity}`));
         block.append(removeButton(item.offering));
+        placed.blocks.push({ block, lane: item.lane });
         track.append(block);
       });
       line.append(track);
       table.append(line);
     });
     holder.append(table);
+    // second pass: the estimate above is only a first guess; grow a row if the browser
+    // needs more room for the text (fonts differ between devices)
+    laidOut.forEach((placed) => {
+      const needed = Math.max(placed.laneHeight, ...placed.blocks.map(({ block }) => block.scrollHeight + 8));
+      if (needed <= placed.laneHeight) return;
+      placed.track.style.height = `${Math.max(1, placed.lanes) * needed}px`;
+      placed.blocks.forEach(({ block, lane }) => {
+        block.style.top = `${lane * needed + 2}px`;
+        block.style.height = `${needed - 4}px`;
+      });
+    });
+    $("scroll-hint").classList.toggle("d-none", holder.scrollWidth <= holder.clientWidth + 2);
   }
 
   function actionButton(label, offering) {
@@ -290,21 +306,27 @@
   // ---------- group menus ----------
   function describe(offering) {
     const when = offering.sessions.length
-      ? offering.sessions.map((s) => `${s.day} ${s.start} تا ${s.end}${s.parity ? ` (${s.parity})` : ""}`).join("، ")
-      : "زمان کلاس ثبت نشده";
-    return { title: `گروه ${offering.group} · ${offering.instructor}`, when };
+      ? offering.sessions.map((s) => `${s.day} ${s.start} تا ${s.end}${s.parity ? ` (${s.parity})` : ""}`)
+      : ["زمان کلاس ثبت نشده"];
+    return { title: `گروه ${offering.group}`, when };
   }
 
   function renderMenus() {
     document.querySelectorAll(".planner-course-col").forEach((col) => {
-      const summary = col.querySelector(".menu-summary");
+      const summary = col.querySelector(".menu-summary .menu-text");
       if (!summary) return;
       const checked = col.querySelector(".offering-radio:checked");
       summary.replaceChildren();
       if (checked && checked.value && offerings[checked.value]) {
-        const info = describe(offerings[checked.value]);
-        summary.append(el("strong", "", info.title.split(" · ")[0]), document.createTextNode(` · ${offerings[checked.value].instructor}`));
-        summary.append(el("span", "d-block small text-secondary", info.when));
+        const offering = offerings[checked.value];
+        const info = describe(offering);
+        summary.append(el("strong", "", info.title), document.createTextNode(` · ${offering.instructor}`));
+        const line = el("span", "d-block small text-secondary");
+        info.when.forEach((text, index) => {
+          if (index) line.append(document.createTextNode("، "));
+          line.append(el("span", "text-nowrap", text));   // a time range never breaks across lines
+        });
+        summary.append(line);
       } else {
         summary.append(document.createTextNode("انتخاب گروه و استاد…"));
       }
@@ -407,7 +429,7 @@
       });
       const result = await response.json();
       if (!response.ok || !result.ok) throw new Error(result.error || "save failed");
-      setStatus("ذخیره‌شده ✓", "text-bg-light border");
+      setStatus("ذخیره‌شده ✓", "badge-soft");
     } catch (error) {
       setStatus("ذخیره نشد ⚠", "text-bg-danger");
     }
@@ -420,7 +442,7 @@
     if (event.target.classList.contains("offering-radio")) refresh();
     setStatus("تغییرات…", "text-bg-secondary");
     clearTimeout(saveTimer);
-    saveTimer = setTimeout(save, 600);
+    saveTimer = setTimeout(save, data.autosave_ms || 1000);
   });
 
   refresh();

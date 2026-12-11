@@ -8,6 +8,7 @@ from werkzeug.security import generate_password_hash
 
 from .config import Config
 from .security import init_security
+from .site_info import SITE
 from .extensions import csrf, db, limiter
 from .services.course_types import TYPE_ORDER, course_type_info
 from .services.scheduler import display_day, display_parity, to_jalali, to_jalali_datetime
@@ -63,6 +64,12 @@ def create_app(config_object=None):
         jalali=to_jalali,
         jalali_datetime=to_jalali_datetime,
     )
+    @app.context_processor
+    def inject_site():
+        import jdatetime
+
+        return {"site": SITE, "jalali_year": jdatetime.date.today().year}
+
     app.register_blueprint(student_bp)
     app.register_blueprint(admin_bp, url_prefix="/admin")
 
@@ -74,6 +81,8 @@ _ADDITIVE_COLUMNS = {
     "offerings": {"gender": "VARCHAR(10)"},
     "sessions": {"kind": "VARCHAR(10)", "location": "VARCHAR(300)"},
     "exams": {"exam_type": "VARCHAR(20) DEFAULT 'پایان‌ترم'"},
+    "charts": {"elective_units": "INTEGER"},
+    "charts": {"elective_units": "INTEGER"},
     "students": {
         "current_term": "INTEGER",
         "passed_units": "INTEGER",

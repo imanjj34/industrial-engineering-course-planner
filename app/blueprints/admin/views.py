@@ -26,9 +26,13 @@ from ...models import (
     Student,
 )
 from ...services.charts import (
+    AUTOSAVE_KEY,
+    AUTOSAVE_MAX,
+    AUTOSAVE_MIN,
     GUEST_MODE_KEY,
     HELP_KEY,
     get_setting,
+    autosave_seconds,
     guest_mode_enabled,
     normalize_prefix,
     set_setting,
@@ -126,6 +130,12 @@ def _handle_upload():
 
     raw_chart = request.form.get("chart_id", "new")
     title = (request.form.get("title") or "").strip()
+    raw_elective = (request.form.get("elective_units") or "").strip()
+    elective_units = None
+    if raw_elective:
+        if not raw_elective.isdecimal() or not 0 <= int(raw_elective) <= 80:
+            return [_error("واحد اختیاری لازم باید عددی بین ۰ تا ۸۰ باشد (یا خالی برای مقدار پیش‌فرض).")]
+        elective_units = int(raw_elective)
     raw_prefix = (request.form.get("entry_prefix") or "").strip()
     prefix = normalize_prefix(raw_prefix) if raw_prefix else None
     if raw_prefix and prefix is None:
@@ -144,6 +154,8 @@ def _handle_upload():
         if clash is not None and any(item.id != chart.id for item in clash):
             return [_error(f"برای پیشوند {prefix} قبلاً چارت دیگری ثبت شده است.")]
         chart.entry_prefix = prefix
+    if raw_elective or created:
+        chart.elective_units = elective_units
     if created:
         db.session.add(chart)
     db.session.flush()
@@ -205,13 +217,23 @@ def delete_chart(chart_id):
 @admin_required
 def settings():
     if request.method == "POST":
+        raw = (request.form.get("autosave_seconds") or "").strip()
+        if not raw.isdecimal() or not AUTOSAVE_MIN <= int(raw) <= AUTOSAVE_MAX:
+            flash(f"فاصلهٔ ذخیره خودکار باید عددی بین {AUTOSAVE_MIN} تا {AUTOSAVE_MAX} ثانیه باشد.", "danger")
+            return redirect(url_for("admin.settings"))
         enabled = request.form.get("guest_mode") == "on"
         set_setting(GUEST_MODE_KEY, "1" if enabled else "0")
-        flash("ورود مهمان " + ("روشن شد." if enabled else "خاموش شد."), "success")
+        set_setting(AUTOSAVE_KEY, raw)
+        flash("تنظیمات ذخیره شد؛ ورود مهمان " + ("روشن است." if enabled else "خاموش است."), "success")
         return redirect(url_for("admin.settings"))
     guests = Student.query.filter_by(is_guest=True).count()
     return render_template(
-        "admin/settings.html", guest_mode=guest_mode_enabled(), guest_count=guests
+        "admin/settings.html",
+        guest_mode=guest_mode_enabled(),
+        guest_count=guests,
+        autosave_seconds=autosave_seconds(),
+        autosave_min=AUTOSAVE_MIN,
+        autosave_max=AUTOSAVE_MAX,
     )
 
 

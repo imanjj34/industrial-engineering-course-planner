@@ -62,5 +62,46 @@ def set_setting(key, value):
     db.session.commit()
 
 
+AUTOSAVE_KEY = "autosave_seconds"
+DEFAULT_AUTOSAVE_SECONDS = 1
+MAX_AUTOSAVE_SECONDS = 30
+
+
+def autosave_seconds():
+    """Delay before the planner saves a change (admin setting, 1-30 seconds)."""
+    try:
+        value = int(get_setting(AUTOSAVE_KEY, str(DEFAULT_AUTOSAVE_SECONDS)))
+    except ValueError:
+        return DEFAULT_AUTOSAVE_SECONDS
+    return min(max(value, 1), MAX_AUTOSAVE_SECONDS)
+
+
+def elective_required(chart, default):
+    """Elective units the chart needs: its own value from the database, else the default."""
+    if chart is not None and chart.elective_units:
+        return chart.elective_units
+    return default
+
+
+AUTOSAVE_KEY = "autosave_seconds"
+AUTOSAVE_DEFAULT, AUTOSAVE_MIN, AUTOSAVE_MAX = 1, 1, 30
+
+
+def autosave_seconds():
+    """Seconds the planner waits after the last change before saving (admin setting)."""
+    try:
+        value = int(get_setting(AUTOSAVE_KEY, str(AUTOSAVE_DEFAULT)))
+    except ValueError:
+        value = AUTOSAVE_DEFAULT
+    return min(max(value, AUTOSAVE_MIN), AUTOSAVE_MAX)
+
+
+def elective_required(chart, default):
+    """Elective units a chart needs: its own value from the database, else the default."""
+    if chart is not None and chart.elective_units is not None:
+        return chart.elective_units
+    return default
+
+
 def guest_mode_enabled():
     return get_setting(GUEST_MODE_KEY, "0") == "1"

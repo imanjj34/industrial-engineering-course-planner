@@ -1,83 +1,38 @@
 <!doctype html>
-<html lang="fa" dir="rtl">
+<html lang="fa" dir="rtl" data-bs-theme="light">
 <head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>{% block title %}ورود دانشجو{% endblock %}</title>
-  <link href="{{ url_for('static', filename='vendor/bootstrap.rtl.min.css') }}" rel="stylesheet">
-  <style>
-    @font-face {
-      font-family: Vazirmatn;
-      src: url("{{ url_for('static', filename='fonts/Vazirmatn-Regular.woff2') }}") format("woff2");
-      font-display: swap;
-    }
-    body { font-family: Vazirmatn, sans-serif; background: #f5f7fa; }
-    .card { box-shadow: 0 0.15rem 0.6rem #172b4d12; }
-    .course-card { min-height: 100%; }
-    /* course types: colour + label (never colour alone) */
-    .type-main { --tc: #b42318; --tb: #fef3f2; }
-    .type-base { --tc: #175cd3; --tb: #eff8ff; }
-    .type-general { --tc: #067647; --tb: #ecfdf3; }
-    .type-elective { --tc: #b54708; --tb: #fffaeb; }
-    .type-skill { --tc: #6941c6; --tb: #f4f3ff; }
-    .type-internship { --tc: #475467; --tb: #f2f4f7; }
-    .type-unknown { --tc: #475467; --tb: #ffffff; }
-    .type-badge { background: var(--tb); color: var(--tc); border: 1px solid var(--tc); font-weight: 500; }
-    .type-card { border-inline-start: 5px solid var(--tc) !important; background: var(--tb); }
-    .type-legend summary { cursor: pointer; }
-    .help-content img { max-width: 100%; height: auto; border: 1px solid #e4e7ec; border-radius: .5rem; }
-    .help-content table { width: 100%; margin-bottom: 1rem; }
-    .help-content th, .help-content td { border: 1px solid #d0d5dd; padding: .4rem .6rem; }
-    .help-content blockquote { border-inline-start: 4px solid #f79009; background: #fffaeb; padding: .6rem 1rem; margin: 1rem 0; }
-    /* weekly timeline: rows = days, columns = hours (right-to-left) */
-    .tl-wrap { overflow-x: auto; }
-    .tl { min-width: 40rem; border: 1px solid #e4e7ec; border-radius: .5rem; overflow: hidden; background: #fff; }
-    .tl-row { display: flex; border-top: 1px solid #e4e7ec; }
-    .tl-row:first-child { border-top: 0; }
-    .tl-label { flex: 0 0 5.5rem; padding: .5rem; font-weight: 600; background: #f9fafb; display: flex; align-items: center; }
-    .tl-track { position: relative; flex: 1; }
-    .tl-head .tl-track { display: flex; background: #f9fafb; }
-    .tl-hour { flex: 1; font-size: .75rem; color: #475467; padding: .35rem .25rem; border-inline-start: 1px solid #e4e7ec; }
-    .tl-cell { position: absolute; top: 0; bottom: 0; border-inline-start: 1px solid #eef0f3; }
-    .tl-block { position: absolute; overflow: hidden; border-radius: .4rem; padding: .2rem .4rem; font-size: .75rem;
-      line-height: 1.3; background: var(--tb); color: #1d2939; border: 1px solid var(--tc); border-inline-start-width: 4px; }
-    .tl-conflict { outline: 2px dashed #d92d20; outline-offset: 1px;
-      background-image: repeating-linear-gradient(45deg, transparent, transparent 6px, #d92d2026 6px, #d92d2026 12px); }
-    .passed-side { position: sticky; top: 1rem; max-height: calc(100vh - 2rem); overflow-y: auto; }
-    @media (max-width: 991.98px) { .passed-side { top: 0; z-index: 15; box-shadow: 0 .25rem .75rem #172b4d1f; } }
-    .schedule-side { position: sticky; top: 6.5rem; max-height: calc(100vh - 7rem); overflow-y: auto; }
-    @media (max-width: 1199.98px) { .schedule-side { position: static; max-height: none; overflow: visible; } }
-    .tl-block .tl-remove { position: absolute; top: 1px; inset-inline-end: 1px; width: 1.2rem; height: 1.2rem; line-height: 1; padding: 0; border: 0;
-      border-radius: 50%; background: #fff; color: #b42318; font-size: .85rem; cursor: pointer; box-shadow: 0 0 0 1px #d0d5dd; }
-    .tl-block .tl-remove:hover, .tl-block .tl-remove:focus-visible { background: #b42318; color: #fff; }
-    .group-menu > summary { cursor: pointer; list-style: none; }
-    .group-menu > summary::-webkit-details-marker { display: none; }
-    .group-menu[open] > summary { border-bottom: 1px solid #e4e7ec; margin-bottom: .5rem; }
-    .exam-conflict { background: #fef3f2 !important; }
-    .live-bar { position: sticky; top: 0; z-index: 20; box-shadow: 0 0.25rem 0.75rem #172b4d1f; }
-  </style>
+  {% include "_head.html" %}
+  <title>{% block title %}ورود دانشجو{% endblock %} · {{ site.title }}</title>
 </head>
 <body>
-  <nav class="navbar bg-white mb-4 shadow-sm">
-    <div class="container">
-      <a class="navbar-brand fw-bold" href="{{ url_for('student.home' if session.get('student_code') else 'student.login') }}">انتخاب واحد دانشجو</a>
+  <nav class="app-nav mb-4" aria-label="منوی اصلی">
+    <div class="container d-flex flex-wrap align-items-center justify-content-between gap-2 py-2">
+      <a class="brand" href="{{ url_for('student.home' if session.get('student_code') else 'student.login') }}">{{ site.title }}</a>
       {% if session.get('student_code') %}
-      <div class="d-flex flex-wrap align-items-center gap-2 gap-md-3">
-        <a class="link-primary text-decoration-none" href="{{ url_for('student.home') }}">صفحه اصلی</a>
-        <a class="link-primary text-decoration-none" href="{{ url_for('student.data_entry') }}">ورود اطلاعات</a>
-        <a class="link-primary text-decoration-none" href="{{ url_for('student.profile') }}">اطلاعات تحصیلی</a>
-        <a class="link-primary text-decoration-none" href="{{ url_for('student.courses') }}">دروس قابل اخذ</a>
-        <a class="link-primary text-decoration-none" href="{{ url_for('student.planner') }}">برنامه‌ریز</a>
-        <a class="link-primary text-decoration-none" href="{{ url_for('student.help_page') }}">راهنما</a>
-        <form method="post" action="{{ url_for('student.logout') }}">
+      <div class="nav-links" id="nav-links">
+        <a href="{{ url_for('student.home') }}">صفحه اصلی</a>
+        <a href="{{ url_for('student.data_entry') }}">ورود اطلاعات</a>
+        <a href="{{ url_for('student.profile') }}">اطلاعات تحصیلی</a>
+        <a href="{{ url_for('student.courses') }}">دروس قابل اخذ</a>
+        <a href="{{ url_for('student.planner') }}">برنامه‌ریز</a>
+        <a href="{{ url_for('student.help_page') }}">راهنما</a>
+        <form method="post" action="{{ url_for('student.logout') }}" class="ms-lg-2">
           <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
           <button class="btn btn-outline-secondary btn-sm" type="submit">خروج</button>
         </form>
       </div>
       {% endif %}
+      <div class="nav-tools d-flex align-items-center gap-2">
+        <button class="icon-button" type="button" data-theme-toggle aria-pressed="false" title="تغییر حالت روز/شب">
+          <span data-theme-icon aria-hidden="true">☾</span> <span class="small" data-theme-label>حالت شب</span>
+        </button>
+        {% if session.get('student_code') %}
+        <button class="icon-button nav-toggle" type="button" data-nav-toggle aria-expanded="false" aria-controls="nav-links">☰ منو</button>
+        {% endif %}
+      </div>
     </div>
   </nav>
-  <main class="{% block main_class %}container{% endblock %} pb-5">
+  <main class="{% block main_class %}container{% endblock %} pb-4">
     {% if session.get('guest') %}
     <div class="alert alert-secondary py-2" role="status">حالت مهمان: اطلاعات شما موقت است و با خروج یا بعد از ۲۴ ساعت پاک می‌شود.</div>
     {% endif %}
@@ -85,7 +40,7 @@
       {% for category, message in messages %}
         {% if category == "next" %}
         {% set step = message.split("||") %}
-        <div class="alert alert-light border d-flex flex-wrap align-items-center justify-content-between gap-2" role="status">
+        <div class="note-box d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3" role="status">
           <span class="text-success">✓ انجام شد.</span>
           <a class="btn btn-primary btn-sm" href="{{ step[1] }}">{{ step[0] }} ←</a>
         </div>
@@ -96,6 +51,7 @@
     {% endwith %}
     {% block content %}{% endblock %}
   </main>
+  {% include "_footer.html" %}
   <script src="{{ url_for('static', filename='js/common.js') }}"></script>
 </body>
 </html>

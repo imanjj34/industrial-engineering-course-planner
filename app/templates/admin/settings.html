@@ -18,6 +18,13 @@
           خاموش کردن، ورود مهمان جدید را می‌بندد.
         </p>
         <p class="small text-secondary">حساب‌های مهمان موجود: {{ guest_count }}</p>
+        <hr>
+        <div class="mb-3" style="max-width: 20rem">
+          <label class="form-label" for="autosave_seconds">فاصلهٔ ذخیرهٔ خودکار برنامه‌ریز (ثانیه)</label>
+          <input class="form-control" id="autosave_seconds" name="autosave_seconds" type="number" inputmode="numeric"
+                 min="{{ autosave_min }}" max="{{ autosave_max }}" value="{{ autosave_seconds }}" required>
+          <div class="form-text">بعد از آخرین تغییر، این‌قدر صبر می‌کند و سپس ذخیره می‌کند ({{ autosave_min }} تا {{ autosave_max }} ثانیه).</div>
+        </div>
         <button class="btn btn-primary" type="submit">ذخیره</button>
       </form>
     </div>

@@ -2,6 +2,7 @@ import math
 import secrets
 from datetime import datetime, timedelta
 import re
+from urllib.parse import urlparse
 from functools import wraps
 from pathlib import Path
 
@@ -39,7 +40,13 @@ from ...services.golestan_parser import (
     parse_preregistration_pdf,
     parse_transcript_pdf,
 )
-from ...services.charts import detect_chart, guest_mode_enabled, student_chart
+from ...services.charts import (
+    autosave_seconds,
+    detect_chart,
+    elective_required,
+    guest_mode_enabled,
+    student_chart,
+)
 from ...services.help import current_help_markdown, render_markdown
 from ...services.course_types import TYPE_ORDER, course_type_info
 from ...services.progress import degree_progress
@@ -73,16 +80,38 @@ def student_required(view):
     @wraps(view)
     def wrapped(*args, **kwargs):
         if not session.get("student_code"):
-            return redirect(url_for("student.login"))
+            # remember where they wanted to go (only for plain page views)
+            target = request.full_path.rstrip("?") if request.method == "GET" else None
+            return redirect(url_for("student.login", next=target) if target else url_for("student.login"))
         return view(*args, **kwargs)
 
     return wrapped
 
 
-@student_bp.route("/", methods=("GET", "POST"))
+def _safe_next(value):
+    """A same-site path from ``?next=``; anything else is ignored (open-redirect guard)."""
+    if not value or not value.startswith("/") or value.startswith("//") or "\\" in value:
+        return None
+    parsed = urlparse(value)
+    if parsed.scheme or parsed.netloc or parsed.path.startswith(("/login", "/logout", "/guest")):
+        return None
+    return value
+
+
+@student_bp.get("/")
+def index():
+    """The address people type: logged-in visitors go home, everyone else to the login."""
+    if session.get("student_code"):
+        return redirect(url_for("student.home"))
+    return redirect(url_for("student.login"))
+
+
+@student_bp.route("/login", methods=("GET", "POST"))
 @limiter.limit("5 per minute", methods=("POST",))
 @limiter.limit("100 per day", methods=("POST",))
 def login():
+    if request.method == "GET" and session.get("student_code"):
+        return redirect(url_for("student.home"))
     if request.method == "POST":
         student_code = _normalize_student_code(request.form.get("student_code", ""))
         if student_code is None:
@@ -100,7 +129,7 @@ def login():
                 if chart is not None:
                     student.chart_id = chart.id
             db.session.commit()
-            return redirect(url_for("student.home"))
+            return redirect(_safe_next(request.args.get("next")) or url_for("student.home"))
 
     return render_template("student/login.html", guest_mode=guest_mode_enabled())
 
@@ -142,12 +171,13 @@ def home():
     )
     context = _student_rule_context(student)
     chart_id = context["chart_id"]
+    chart = student_chart(student)
     all_courses = Course.query.filter_by(chart_id=chart_id).all()
     progress = degree_progress(
         all_courses,
         context["passed"],
         context["alternatives"],
-        current_app.config["ELECTIVE_UNITS_REQUIRED"],
+        _elective_units(chart),
     )
     matched_units = sum(
         course.total_units for course in all_courses if course.code in context["passed"]
@@ -204,7 +234,15 @@ def _entered_data_summary():
     """What the student has already entered, shown to avoid entering it twice."""
     student = db.session.get(Student, session["student_code"])
     code = student.student_code
+    chart = student_chart(student)
+    context = _student_rule_context(student)
+    courses = Course.query.filter_by(chart_id=context["chart_id"]).all()
+    progress = degree_progress(
+        courses, context["passed"], context["alternatives"], _elective_units(chart)
+    )
     return {
+        "progress": progress,
+        "passed_units": context["passed_units"],
         "student": student,
         "passed_count": PassedCourse.query.filter_by(student_code=code).count(),
         "prereg_count": (
@@ -249,7 +287,7 @@ def _render_profile():
         courses,
         set(),
         context["alternatives"],
-        current_app.config["ELECTIVE_UNITS_REQUIRED"],
+        _elective_units(chart),
     )
     side_totals = {item["type"]: item["required_units"] for item in required["categories"]}
     side_totals["اختیاری"] = required["elective"]["required_units"]
@@ -391,6 +429,7 @@ def courses():
     student = db.session.get(Student, student_code)
     if _chart_id(student) is None:
         return _redirect_to_choose_chart()
+    chart = student_chart(student)
     all_courses = Course.query.filter_by(chart_id=_chart_id(student)).order_by(
         Course.term_number.is_(None), Course.term_number, Course.name
     ).all()
@@ -479,7 +518,7 @@ def courses():
         all_courses,
         context["passed"],
         context["alternatives"],
-        current_app.config["ELECTIVE_UNITS_REQUIRED"],
+        _elective_units(chart),
     )
     return render_template(
         "student/courses.html",
@@ -700,7 +739,14 @@ def planner_print():
 def choose_chart():
     student = db.session.get(Student, session["student_code"])
     raw = request.form.get("chart_id", "")
-    chart = db.session.get(Chart, int(raw)) if raw.isdecimal() else None
+    if request.form.get("action") == "auto":
+        # undo a manual choice: use the chart named by the first digits of the code
+        chart = detect_chart(student.student_code)
+        if chart is None:
+            flash("برای سه رقم اول کد دانشجویی شما چارتی ثبت نشده است.", "danger")
+            return redirect(url_for("student.profile"))
+    else:
+        chart = db.session.get(Chart, int(raw)) if raw.isdecimal() else None
     if chart is None:
         flash("چارت انتخاب‌شده معتبر نیست.", "danger")
         return redirect(url_for("student.profile"))
@@ -763,6 +809,10 @@ def logout():
 def _flash_next(label, endpoint):
     """Success bar with a button to the next step (rendered by base.html)."""
     flash(f"{label}||{url_for(endpoint)}", "next")
+
+
+def _elective_units(chart):
+    return elective_required(chart, current_app.config["ELECTIVE_UNITS_REQUIRED"])
 
 
 def _chart_id(student):
@@ -1044,13 +1094,26 @@ def _render_planner(
     for code, items in offerings_by_course.items():
         if code not in priority_codes:
             other_groups.setdefault(items[0]["term_number"], []).append((code, items))
+    context = _student_rule_context(student)
+    unoffered = (
+        Course.query.filter(
+            Course.chart_id == _chart_id(student),
+            Course.code.in_(saved_codes - set(offerings_by_course) - context["satisfied"]),
+        )
+        .order_by(Course.term_number.is_(None), Course.term_number, Course.name)
+        .all()
+        if saved_codes
+        else []
+    )
     planner_data = _planner_json(offerings_by_course, selected_ids, unit_limit)
+    planner_data["autosave_ms"] = autosave_seconds() * 1000
     return (
         render_template(
             template,
             offerings_by_course=offerings_by_course,
             priority_codes=priority_codes,
             priority_items=priority_items,
+            unoffered=unoffered,
             other_groups=other_groups,
             planner_data=planner_data,
             selected_ids=set(selected_ids),

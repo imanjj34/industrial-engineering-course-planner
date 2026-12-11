@@ -1,0 +1,22 @@
+<footer class="app-footer" role="contentinfo">
+  <div class="container py-4">
+    <div class="row g-3">
+      <div class="col-12 col-md-6">
+        <div class="footer-title">{{ site.title }}</div>
+        {% if site.organization or site.department %}
+        <div>{{ site.organization }}{% if site.organization and site.department %} · {% endif %}{{ site.department }}</div>
+        {% endif %}
+        {% if site.tagline %}<p class="small mt-2 mb-0">{{ site.tagline }}</p>{% endif %}
+      </div>
+      <div class="col-12 col-md-6">
+        <ul class="list-unstyled small mb-2">
+          <li><a href="{{ url_for('student.help_page') }}">راهنمای دریافت اطلاعات از گلستان</a></li>
+          {% if site.contact_email %}<li>{{ site.contact_label }}: <a href="mailto:{{ site.contact_email }}"><bdi>{{ site.contact_email }}</bdi></a></li>{% endif %}
+          {% if site.contact_url %}<li><a href="{{ site.contact_url }}" rel="noopener">{{ site.contact_label }}</a></li>{% endif %}
+        </ul>
+        {% if site.privacy %}<p class="small mb-0">{{ site.privacy }}</p>{% endif %}
+      </div>
+    </div>
+    <div class="small mt-3 pt-3 border-top">© {{ jalali_year }} · {{ site.title }} · نسخهٔ <bdi>{{ site.version }}</bdi></div>
+  </div>
+</footer>

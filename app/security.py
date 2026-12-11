@@ -9,7 +9,7 @@ for local development.
 import ipaddress
 import secrets
 
-from flask import abort, current_app, g, redirect, render_template, request
+from flask import abort, current_app, g, redirect, render_template, request, session, url_for
 from werkzeug.middleware.proxy_fix import ProxyFix
 
 _PERMISSIONS = "camera=(), microphone=(), geolocation=(), payment=()"
@@ -22,6 +22,7 @@ def init_security(app):
     app.jinja_env.globals["csp_nonce"] = lambda: g.get("csp_nonce", "")
     app.before_request(_guard_transport)
     app.register_error_handler(403, _forbidden)
+    app.register_error_handler(404, _not_found)
     app.after_request(_add_headers)
 
 
@@ -89,3 +90,14 @@ def _forbidden(error):
         ),
         403,
     )
+
+
+def _not_found(error):
+    """Unknown address: without a login cookie people land on the login page."""
+    path = request.path
+    if path.startswith("/admin"):
+        if not session.get("admin_authenticated"):
+            return redirect(url_for("admin.login"))
+    elif not session.get("student_code") and not path.startswith("/static"):
+        return redirect(url_for("student.login"))
+    return render_template("errors/404.html"), 404

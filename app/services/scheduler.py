@@ -18,7 +18,7 @@ _PARITY_LABELS = {"even": "زوج", "odd": "فرد"}
 TIMELINE_DAYS = ("شنبه", "یکشنبه", "دوشنبه", "سه‌شنبه", "چهارشنبه", "پنجشنبه")
 TIMELINE_LANE_HEIGHT = 76          # minimum lane height in px
 _HOUR_WIDTH_PX = 72                # assumed width of one hour column (print)
-_LINE_PX = 15
+_LINE_PX = 17
 
 
 
@@ -298,7 +298,7 @@ def build_timeline(offerings, days=TIMELINE_DAYS):
 def needed_height(name, minutes, has_parity, hour_width=_HOUR_WIDTH_PX):
     """Pixels a block needs to show its full text (name wraps, then 2-3 lines)."""
     width = max(30, minutes / 60 * hour_width - 14)
-    per_line = max(4, int(width / 6.2))
+    per_line = max(4, int(width / 7.4))
     lines = -(-len(name) // per_line) + 2 + (1 if has_parity else 0)
     return lines * _LINE_PX + 10
 

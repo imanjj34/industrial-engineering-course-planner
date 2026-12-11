@@ -16,31 +16,34 @@
 
     {% if course_offerings|length == 1 %}
     {% set offering = course_offerings[0] %}
-    <div class="form-check form-switch bg-white border rounded-2 p-2 ps-5 offering-choice single-group"
-         data-instructor="{{ offering.instructor }}" data-offering="{{ offering.id }}">
-      <input class="form-check-input offering-radio" type="checkbox" role="switch"
-             id="single-{{ course_code }}" name="offering_{{ course_code }}" value="{{ offering.id }}"
-             {% if offering.id in selected_ids %}checked{% endif %}>
-      <label class="form-check-label d-block" for="single-{{ course_code }}">
+    <div class="single-group offering-choice" data-instructor="{{ offering.instructor }}" data-offering="{{ offering.id }}">
+      <div class="single-text">
         <strong>فقط یک گروه: گروه {{ offering.group_number }}</strong> · {{ offering.instructor }}
         <span class="d-block small text-secondary">
-          {% for class_session in offering.sessions %}{{ class_session.day }} {{ class_session.start_time.strftime("%H:%M") }} تا {{ class_session.end_time.strftime("%H:%M") }}{% if class_session.week_parity %} ({{ display_parity(class_session.week_parity) }}){% endif %}{% if not loop.last %}، {% endif %}{% else %}زمان کلاس ثبت نشده{% endfor %}
+          {% for class_session in offering.sessions %}<span class="text-nowrap">{{ class_session.day }} {{ class_session.start_time.strftime("%H:%M") }} تا {{ class_session.end_time.strftime("%H:%M") }}{% if class_session.week_parity %} ({{ display_parity(class_session.week_parity) }}){% endif %}</span>{% if not loop.last %}، {% endif %}{% else %}زمان کلاس ثبت نشده{% endfor %}
         </span>
         {% for exam in offering.exams %}
-        <span class="d-block small text-secondary">امتحان: {{ exam.date_fa }} · {{ exam.start_time.strftime("%H:%M") }} تا {{ exam.end_time.strftime("%H:%M") }}</span>
+        <span class="d-block small text-secondary"><span class="text-nowrap">امتحان: {{ exam.date_fa }} · {{ exam.start_time.strftime("%H:%M") }} تا {{ exam.end_time.strftime("%H:%M") }}</span></span>
         {% endfor %}
-        <span class="small text-secondary">روشن = این درس در برنامه باشد</span>
+      </div>
+      <label class="course-switch" title="افزودن به برنامه">
+        <input class="offering-radio" type="checkbox" role="switch" name="offering_{{ course_code }}" value="{{ offering.id }}"
+               aria-label="افزودن «{{ course.course_name }}» به برنامه" {% if offering.id in selected_ids %}checked{% endif %}>
+        <span class="switch-ui" aria-hidden="true"></span>
       </label>
     </div>
     {% else %}
-    <details class="group-menu bg-white border rounded-2">
+    <details class="group-menu">
       <summary class="p-2 menu-summary">
+        <span class="menu-text">
         {% if chosen %}
         <strong>گروه {{ chosen.group_number }}</strong> · {{ chosen.instructor }}
         <span class="d-block small text-secondary">
-          {% for class_session in chosen.sessions %}{{ class_session.day }} {{ class_session.start_time.strftime("%H:%M") }} تا {{ class_session.end_time.strftime("%H:%M") }}{% if class_session.week_parity %} ({{ display_parity(class_session.week_parity) }}){% endif %}{% if not loop.last %}، {% endif %}{% else %}زمان کلاس ثبت نشده{% endfor %}
+          {% for class_session in chosen.sessions %}<span class="text-nowrap">{{ class_session.day }} {{ class_session.start_time.strftime("%H:%M") }} تا {{ class_session.end_time.strftime("%H:%M") }}{% if class_session.week_parity %} ({{ display_parity(class_session.week_parity) }}){% endif %}</span>{% if not loop.last %}، {% endif %}{% else %}زمان کلاس ثبت نشده{% endfor %}
         </span>
         {% else %}انتخاب گروه و استاد…{% endif %}
+        </span>
+        <span class="badge badge-soft flex-shrink-0">{{ course_offerings|length }} گروه</span>
       </summary>
       <div class="p-2 pt-0 group-options">
         <label class="form-check small mb-2">
@@ -62,14 +65,14 @@
             {% if offering.sessions %}
             <span class="d-block small text-secondary">
               {% for class_session in offering.sessions %}
-              {{ class_session.day }} {{ class_session.start_time.strftime("%H:%M") }} تا {{ class_session.end_time.strftime("%H:%M") }}{% if class_session.week_parity %} ({{ display_parity(class_session.week_parity) }}){% endif %}{% if not loop.last %}، {% endif %}
+              <span class="text-nowrap">{{ class_session.day }} {{ class_session.start_time.strftime("%H:%M") }} تا {{ class_session.end_time.strftime("%H:%M") }}{% if class_session.week_parity %} ({{ display_parity(class_session.week_parity) }}){% endif %}</span>{% if not loop.last %}، {% endif %}
               {% endfor %}
             </span>
             {% else %}
             <span class="d-block small text-secondary">زمان کلاس ثبت نشده</span>
             {% endif %}
             {% for exam in offering.exams %}
-            <span class="d-block small text-secondary">امتحان: {{ exam.date_fa }} · {{ exam.start_time.strftime("%H:%M") }} تا {{ exam.end_time.strftime("%H:%M") }}</span>
+            <span class="d-block small text-secondary"><span class="text-nowrap">امتحان: {{ exam.date_fa }} · {{ exam.start_time.strftime("%H:%M") }} تا {{ exam.end_time.strftime("%H:%M") }}</span></span>
             {% endfor %}
           </span>
         </label>
@@ -125,7 +128,7 @@
               </label>
               <div class="small text-secondary" id="hidden-count" aria-live="polite"></div>
             </div>
-            {% if priority_items %}
+            {% if priority_items or unoffered %}
             <div class="col-12">
               <label class="form-check">
                 <input class="form-check-input" type="checkbox" id="only-priority">
@@ -138,16 +141,27 @@
             </div>
           </div>
 
-          {% if offerings_by_course %}
-          {% if priority_items %}
+          {% if offerings_by_course or unoffered %}
+          {% if priority_items or unoffered %}
           <h3 class="h6 text-secondary">درس‌های ذخیره‌شدهٔ شما (اولویت نمایش)</h3>
           <div class="row g-3 mb-4">
             {% for course_code, course_offerings in priority_items %}{{ course_card(course_code, course_offerings, true) }}{% endfor %}
+            {% for course in unoffered %}
+            {% set info = course_type_info(course.course_type) %}
+            <div class="col-12 col-md-6 col-xl-12 col-xxl-6 planner-course-col" data-priority="1" data-course="{{ course.code }}">
+              <section class="border rounded-3 p-3 h-100 planner-course type-card type-{{ info.css }} unoffered">
+                <h3 class="h6 mb-1">{{ course.name }} {{ types.badge(course.course_type) }}
+                  <span class="badge text-bg-primary">انتخاب‌شده</span></h3>
+                <div class="small text-secondary mb-2">{{ course.code }} · {{ course.total_units }} واحد{% if course.term_number %} · ترم پیشنهادی {{ course.term_number }}{% endif %}</div>
+                <div class="note-box small">هیچ گروه درسی برای این درس در این ترم در نظر گرفته نشده است.</div>
+              </section>
+            </div>
+            {% endfor %}
           </div>
           {% endif %}
           {% for term_number, items in other_groups.items() %}
           <h3 class="h6 text-secondary other-courses-heading">
-            {% if priority_items %}سایر دروس · {% endif %}{% if term_number is none %}بدون ترم پیشنهادی{% else %}ترم پیشنهادی {{ term_number }}{% endif %}
+            {% if priority_items or unoffered %}سایر دروس · {% endif %}{% if term_number is none %}بدون ترم پیشنهادی{% else %}ترم پیشنهادی {{ term_number }}{% endif %}
           </h3>
           <div class="row g-3 mb-4">
             {% for course_code, course_offerings in items %}{{ course_card(course_code, course_offerings, false) }}{% endfor %}
@@ -172,7 +186,7 @@
               <span>از {{ unit_limit }} واحد</span>
             </div>
             <span class="badge text-bg-success" id="conflict-badge">بدون تداخل</span>
-            <span class="badge text-bg-light border" id="save-status" aria-live="polite">ذخیره‌شده ✓</span>
+            <span class="badge badge-soft" id="save-status" aria-live="polite">ذخیره‌شده ✓</span>
             <span class="small text-warning-emphasis" id="limit-warning" aria-live="polite">{% if over_unit_limit %}مجموع از سقف واحد بیشتر است.{% endif %}</span>
             <button class="btn btn-primary ms-auto me-0" type="submit" form="planner-form" name="after" value="print">ذخیره و چاپ</button>
           </div>
@@ -185,6 +199,7 @@
             <span class="text-secondary small" id="schedule-summary"></span>
           </div>
           <div class="tl-wrap" id="timeline" role="img" aria-label="جدول زمانی هفتگی؛ ردیف‌ها روزهای هفته و ستون‌ها ساعت‌اند"></div>
+          <p class="small text-secondary mt-2 mb-0 d-none" id="scroll-hint">برای دیدن ساعت‌های بعدی، جدول را به سمت چپ بکشید.</p>
           <p class="small text-secondary mt-2 mb-0" id="no-time-note"></p>
         </div>
       </section>
@@ -214,7 +229,7 @@
           <p class="text-secondary mb-0 d-none" id="exam-empty">برای گروه‌های انتخابی امتحانی ثبت نشده است.</p>
           <div class="table-responsive" id="exam-table-wrap">
             <table class="table table-sm align-middle mb-0" id="exam-table">
-              <thead class="table-light">
+              <thead class="thead-soft">
                 <tr>
                   <th scope="col">تاریخ</th><th scope="col">روز</th><th scope="col">ساعت</th>
                   <th scope="col">درس</th><th scope="col">گروه</th><th scope="col">نوع</th>

@@ -34,7 +34,7 @@ def csrf(client, url="/admin/login", **kwargs):
 
 def test_security_headers_and_nonce_csp_on_every_page():
     client = make_app().test_client()
-    response = client.get("/")
+    response = client.get("/login")
     headers = response.headers
     assert headers["X-Content-Type-Options"] == "nosniff"
     assert headers["X-Frame-Options"] == "DENY"
@@ -48,8 +48,8 @@ def test_security_headers_and_nonce_csp_on_every_page():
 
 def test_each_response_gets_a_fresh_nonce_that_inline_scripts_use():
     client = make_app().test_client()
-    first = client.get("/").headers["Content-Security-Policy"]
-    second = client.get("/").headers["Content-Security-Policy"]
+    first = client.get("/login").headers["Content-Security-Policy"]
+    second = client.get("/login").headers["Content-Security-Policy"]
     assert re.search(r"'nonce-([\w-]+)'", first).group(1) != re.search(r"'nonce-([\w-]+)'", second).group(1)
 
 
@@ -97,15 +97,15 @@ def test_admin_https_requirement_can_be_switched_off_explicitly():
 
 def test_force_https_redirects_remote_plain_http_but_not_localhost():
     client = make_app(FORCE_HTTPS=True).test_client()
-    moved = client.get("/", environ_overrides=REMOTE)
+    moved = client.get("/login", environ_overrides=REMOTE)
     assert moved.status_code == 308 and moved.location.startswith("https://")
-    assert client.get("/").status_code == 200
+    assert client.get("/login").status_code == 200
 
 
 def test_hsts_is_sent_only_over_https_and_when_enabled():
     client = make_app(HSTS_SECONDS=31536000).test_client()
-    assert client.get("/", base_url="https://planner.example").headers["Strict-Transport-Security"] == "max-age=31536000"
-    assert "Strict-Transport-Security" not in client.get("/").headers
+    assert client.get("/login", base_url="https://planner.example").headers["Strict-Transport-Security"] == "max-age=31536000"
+    assert "Strict-Transport-Security" not in client.get("/login").headers
 
 
 def test_admin_login_checks_name_and_password_and_the_plain_password_is_not_kept(monkeypatch):
