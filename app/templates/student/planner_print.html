@@ -82,7 +82,7 @@
           <div class="tl-block type-{{ info.css }}{% if block.conflict %} tl-conflict{% endif %}"
                style="right: {{ block.right }}%; width: {{ block.width }}%; top: {{ block.top }}px; height: {{ block.height }}px"
                title="{{ block.course_name }} · گروه {{ block.group }} · {{ block.instructor }}">
-            <strong>{% if block.conflict %}⚠ {% endif %}{{ block.course_name }}</strong>
+            <strong>{% if block.conflict %}تداخل · {% endif %}{{ block.course_name }}</strong>
             <div>گروه {{ block.group }}</div>
             <div>{{ block.start }} تا {{ block.end }}</div>
             {% if block.parity %}<div>هفته {{ block.parity }}</div>{% endif %}
@@ -133,7 +133,7 @@
         <td>{{ exam.course_name }}</td>
         <td>{{ exam.group_number }}</td>
         <td>{{ exam.exam_type or "—" }}</td>
-        <td>{% if exam.conflict %}<strong>⚠ تداخل</strong>{% else %}✓ بدون تداخل{% endif %}</td>
+        <td>{% if exam.conflict %}<strong>تداخل</strong>{% else %}بدون تداخل{% endif %}</td>
       </tr>
       {% endfor %}
     </tbody>

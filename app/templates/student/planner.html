@@ -186,7 +186,7 @@
               <span>از {{ unit_limit }} واحد</span>
             </div>
             <span class="badge text-bg-success" id="conflict-badge">بدون تداخل</span>
-            <span class="badge badge-soft" id="save-status" aria-live="polite">ذخیره‌شده ✓</span>
+            <span class="badge badge-soft" id="save-status" aria-live="polite">ذخیره‌شده</span>
             <span class="small text-warning-emphasis" id="limit-warning" aria-live="polite">{% if over_unit_limit %}مجموع از سقف واحد بیشتر است.{% endif %}</span>
             <button class="btn btn-primary ms-auto me-0" type="submit" form="planner-form" name="after" value="print">ذخیره و چاپ</button>
           </div>
@@ -243,7 +243,7 @@
       </section>
 
       <details class="card border-0 mb-4">
-        <summary class="card-body py-3 px-4 fw-semibold">نمای متنی برنامه</summary>
+        <summary class="disclosure-summary card-body py-3 px-4 fw-semibold">نمای متنی برنامه</summary>
         <ul class="px-5 pb-3 mb-0" id="text-schedule"></ul>
       </details>
     </div>

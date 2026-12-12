@@ -24,10 +24,21 @@
       {% endif %}
       <div class="nav-tools d-flex align-items-center gap-2">
         <button class="icon-button" type="button" data-theme-toggle aria-pressed="false" title="تغییر حالت روز/شب">
-          <span data-theme-icon aria-hidden="true">☾</span> <span class="small" data-theme-label>حالت شب</span>
+          <span class="theme-icon" data-theme-icon aria-hidden="true">
+            <svg class="theme-glyph theme-sun" viewBox="0 0 24 24" fill="none" focusable="false">
+              <circle cx="12" cy="12" r="4" stroke="currentColor" stroke-width="1.8"/>
+              <path d="M12 2v2m0 16v2M4.93 4.93l1.42 1.42m11.3 11.3 1.42 1.42M2 12h2m16 0h2M4.93 19.07l1.42-1.42m11.3-11.3 1.42-1.42" stroke="currentColor" stroke-linecap="round" stroke-width="1.8"/>
+            </svg>
+            <svg class="theme-glyph theme-moon" viewBox="0 0 24 24" fill="none" focusable="false">
+              <path d="M20.2 15.6A8.4 8.4 0 0 1 8.4 3.8 8.5 8.5 0 1 0 20.2 15.6Z" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"/>
+            </svg>
+          </span>
+          <span class="small" data-theme-label>حالت شب</span>
         </button>
         {% if session.get('student_code') %}
-        <button class="icon-button nav-toggle" type="button" data-nav-toggle aria-expanded="false" aria-controls="nav-links">☰ منو</button>
+        <button class="icon-button nav-toggle" type="button" data-nav-toggle aria-expanded="false" aria-controls="nav-links">
+          <span class="menu-icon" aria-hidden="true"><span></span><span></span><span></span></span> منو
+        </button>
         {% endif %}
       </div>
     </div>
@@ -41,8 +52,8 @@
         {% if category == "next" %}
         {% set step = message.split("||") %}
         <div class="note-box d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3" role="status">
-          <span class="text-success">✓ انجام شد.</span>
-          <a class="btn btn-primary btn-sm" href="{{ step[1] }}">{{ step[0] }} ←</a>
+          <span class="text-success">انجام شد.</span>
+          <a class="btn btn-primary btn-sm" href="{{ step[1] }}">{{ step[0] }}</a>
         </div>
         {% else %}
         <div class="alert alert-{{ category }}" role="alert">{{ message }}</div>

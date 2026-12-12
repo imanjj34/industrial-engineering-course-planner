@@ -209,9 +209,9 @@
         block.style.top = `${item.lane * laneHeight + 2}px`;
         block.style.height = `${laneHeight - 4}px`;
         const parity = item.session.parity ? ` (هفته ${item.session.parity})` : "";
-        const title = `${bad ? "⚠ تداخل · " : ""}${item.offering.course_name} · گروه ${item.offering.group} · ${item.offering.instructor} · ${item.session.start} تا ${item.session.end}${parity}`;
+        const title = `${bad ? "تداخل · " : ""}${item.offering.course_name} · گروه ${item.offering.group} · ${item.offering.instructor} · ${item.session.start} تا ${item.session.end}${parity}`;
         block.title = title;
-        block.append(el("strong", "", `${bad ? "⚠ " : ""}${item.offering.course_name}`));
+        block.append(el("strong", "", item.offering.course_name));
         block.append(el("div", "", `گروه ${item.offering.group}`));
         block.append(el("div", "", `${item.session.start} تا ${item.session.end}`));
         if (item.session.parity) block.append(el("div", "", `هفته ${item.session.parity}`));
@@ -271,7 +271,7 @@
         (value) => row.append(el("td", "", value))
       );
       const status = el("td");
-      status.append(el("span", `badge ${bad ? "text-bg-danger" : "text-bg-success"}`, bad ? "⚠ تداخل" : "✓ بدون تداخل"));
+      status.append(el("span", `badge ${bad ? "text-bg-danger" : "text-bg-success"}`, bad ? "تداخل" : "بدون تداخل"));
       row.append(status);
       const action = el("td");
       action.append(actionButton("حذف", offering));
@@ -429,9 +429,9 @@
       });
       const result = await response.json();
       if (!response.ok || !result.ok) throw new Error(result.error || "save failed");
-      setStatus("ذخیره‌شده ✓", "badge-soft");
+      setStatus("ذخیره‌شده", "badge-soft");
     } catch (error) {
-      setStatus("ذخیره نشد ⚠", "text-bg-danger");
+      setStatus("ذخیره نشد", "text-bg-danger");
     }
   }
 

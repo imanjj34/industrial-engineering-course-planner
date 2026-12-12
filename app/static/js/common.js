@@ -21,9 +21,7 @@
   function paintThemeButtons() {
     document.querySelectorAll("[data-theme-toggle]").forEach((button) => {
       button.setAttribute("aria-pressed", String(isDark()));
-      const icon = button.querySelector("[data-theme-icon]");
       const label = button.querySelector("[data-theme-label]");
-      if (icon) icon.textContent = isDark() ? "☀" : "☾";
       if (label) label.textContent = isDark() ? "حالت روز" : "حالت شب";
     });
   }

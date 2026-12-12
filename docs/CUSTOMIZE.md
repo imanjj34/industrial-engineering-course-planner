@@ -16,6 +16,10 @@
 | `contact_label` | عنوان بخش ارتباط | `"ارتباط با ما"` |
 | `contact_email` | ایمیل ارتباط (خالی = نمایش داده نمی‌شود) | `"industrial@example.ac.ir"` |
 | `contact_url` | لینک صفحهٔ ارتباط (خالی = پنهان) | `"https://example.ac.ir/contact"` |
+| `golestan_label` | متن لینک سامانه گلستان | `"سامانه گلستان"` |
+| `golestan_url` | نشانی سامانه گلستان (خالی = پنهان) | `"https://golestan.yazd.ac.ir/home/Default.htm"` |
+| `feedback_label` | متن لینک انتقادات و پیشنهادات (خالی = پنهان) | `"انتقادات و پیشنهادات"` |
+| `feedback_subject` | موضوع آمادهٔ ایمیل بازخورد | `"انتقادات و پیشنهادات سامانه انتخاب واحد"` |
 | `developer_name` | نام توسعه‌دهندهٔ نمایش‌داده‌شده در فوتر (خالی = پنهان) | `"نام توسعه‌دهنده"` |
 | `developer_email` | ایمیل عمومی توسعه‌دهنده (خالی = پنهان) | `"developer@example.com"` |
 | `developer_telegram` | شناسهٔ عمومی تلگرام توسعه‌دهنده (خالی = پنهان) | `"@username"` |
