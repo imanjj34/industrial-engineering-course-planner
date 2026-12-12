@@ -17,6 +17,29 @@
     const [hours, minutes] = time.split(":").map(Number);
     return hours * 60 + minutes;
   };
+
+  // ----- animate closing a <details> menu (slide max-height down) -----
+  const closeDetailsAnimated = (menu) => {
+    const summary = menu.querySelector("summary");
+    const content = menu.querySelector(":scope > *:not(summary)");
+    if (!summary || !content || menu._animating) return;
+    menu._animating = true;
+
+    const startHeight = content.scrollHeight;
+    content.style.maxHeight = startHeight + "px";
+    content.style.overflow = "hidden";
+    content.offsetHeight; // force reflow
+    content.style.maxHeight = "0";
+
+    const onEnd = () => {
+      content.removeEventListener("transitionend", onEnd);
+      menu.open = false;
+      content.style.maxHeight = "";
+      content.style.overflow = "";
+      menu._animating = false;
+    };
+    content.addEventListener("transitionend", onEnd, { once: true });
+  };
   const pad = (value) => String(value).padStart(2, "0");
   const clock = (minutes) => `${pad(Math.floor(minutes / 60))}:${pad(minutes % 60)}`;
   const el = (tag, className, text) => {
@@ -438,7 +461,7 @@
   form.addEventListener("change", (event) => {
     if (!event.target.classList.contains("offering-radio") && !event.target.classList.contains("preferred-instructor")) return;
     const menu = event.target.closest("details");
-    if (menu && event.target.classList.contains("offering-radio")) menu.open = false;
+    if (menu && event.target.classList.contains("offering-radio")) closeDetailsAnimated(menu);
     if (event.target.classList.contains("offering-radio")) refresh();
     setStatus("تغییرات…", "text-bg-secondary");
     clearTimeout(saveTimer);
