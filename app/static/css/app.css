@@ -92,8 +92,8 @@ a { color: var(--app-link); }
 .exam-conflict { background: color-mix(in srgb, var(--app-danger) 14%, transparent) !important; }
 
 /* ----- sticky panels ----- */
-.passed-side { position: sticky; top: 1rem; max-height: calc(100vh - 2rem); overflow-y: auto; }
-@media (max-width: 991.98px) { .passed-side { top: 0; z-index: 15; } }
+.profile-sidebar { position: sticky; top: 1rem; max-height: calc(100vh - 2rem); overflow-y: auto; }
+@media (max-width: 991.98px) { .profile-sidebar { top: 0; z-index: 15; } }
 .schedule-side { position: sticky; top: 1rem; max-height: calc(100vh - 2rem); overflow-y: auto; }
 @media (max-width: 1199.98px) { .schedule-side { position: static; max-height: none; overflow: visible; } }
 .live-bar { position: sticky; top: 0; z-index: 20; }

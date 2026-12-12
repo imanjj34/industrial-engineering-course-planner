@@ -143,6 +143,11 @@
               <dt>آخرین ترم تمام‌شده</dt><dd>{{ ("ترم " ~ last_finished_term) if last_finished_term else "—" }}</dd>
               <dt>معدل ترم قبل</dt><dd>{{ "%.2f"|format(student.previous_gpa) if student.previous_gpa is not none else "—" }}</dd>
             </dl>
+            <form method="post" action="{{ url_for('student.delete_transcript_data') }}"
+                  data-confirm="کدهای دروس گذرانده، معدل و اطلاعات ترم کارنامه، همراه با اطلاعات ورود دستی، حذف شوند؟">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+              <button class="btn btn-outline-danger btn-sm mt-3" type="submit">حذف اطلاعات کارنامه</button>
+            </form>
           </div></div>
           {% endif %}
           {% if student.prereg_at %}
@@ -152,6 +157,11 @@
               <dt>آخرین به‌روزرسانی</dt><dd><bdi>{{ jalali_datetime(student.prereg_at) }}</bdi></dd>
               <dt>دروس</dt><dd>{{ prereg_count }} درس پیش‌ثبت‌نام‌شده</dd>
             </dl>
+            <form method="post" action="{{ url_for('student.delete_preregistration_data') }}"
+                  data-confirm="اطلاعات ثبت‌نام مقدماتی حذف شوند؟">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+              <button class="btn btn-outline-danger btn-sm mt-3" type="submit">حذف اطلاعات ثبت‌نام مقدماتی</button>
+            </form>
           </div></div>
           {% endif %}
           {% if student.profile_at %}

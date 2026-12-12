@@ -230,6 +230,39 @@ def data_entry():
     )
 
 
+@student_bp.post("/data/transcript/delete")
+@student_required
+def delete_transcript_data():
+    student_code = session["student_code"]
+    student = db.session.get(Student, student_code)
+    PassedCourse.query.filter_by(student_code=student_code).delete(
+        synchronize_session=False
+    )
+    student.previous_gpa = None
+    student.current_term = None
+    student.passed_units = None
+    student.transcript_at = None
+    student.profile_at = None
+    db.session.commit()
+    flash("اطلاعات کارنامه و ورود دستی حذف شد.", "success")
+    return redirect(url_for("student.data_entry"))
+
+
+@student_bp.post("/data/preregistration/delete")
+@student_required
+def delete_preregistration_data():
+    student_code = session["student_code"]
+    for model in (PreRegistered, PreRegisteredCourse):
+        model.query.filter_by(student_code=student_code).delete(
+            synchronize_session=False
+        )
+    student = db.session.get(Student, student_code)
+    student.prereg_at = None
+    db.session.commit()
+    flash("اطلاعات ثبت‌نام مقدماتی حذف شد.", "success")
+    return redirect(url_for("student.data_entry"))
+
+
 def _entered_data_summary():
     """What the student has already entered, shown to avoid entering it twice."""
     student = db.session.get(Student, session["student_code"])
