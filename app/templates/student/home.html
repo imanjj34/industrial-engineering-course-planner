@@ -17,9 +17,9 @@
 </div>
 {% endif %}
 
-<div class="row g-3">
+<div class="row g-3 home-grid">
   <!-- right column: steps -->
-  <nav class="col-12 col-lg-3 order-1" aria-label="مراحل کار">
+  <nav class="col-12 col-lg-3 order-1 home-steps-column" aria-label="مراحل کار">
     <div class="d-grid gap-3">
       <a class="card border-0 text-decoration-none" href="{{ url_for('student.data_entry') }}">
         <div class="card-body"><h2 class="h6 mb-1">۱. ورود اطلاعات</h2>
@@ -37,7 +37,7 @@
   </nav>
 
   <!-- middle column: progress -->
-  <div class="col-12 col-lg-6 order-3 order-lg-2">
+  <div class="col-12 col-lg-6 order-3 order-lg-2 home-progress-column">
     {% if has_catalog %}
     <section class="card border-0" aria-labelledby="progress-title">
       <div class="card-body p-4">
@@ -134,7 +134,7 @@
   </div>
 
   <!-- left column: academic status -->
-  <aside class="col-12 col-lg-3 order-2 order-lg-3" aria-label="وضعیت تحصیلی">
+  <aside class="col-12 col-lg-3 order-2 order-lg-3 home-status-column" aria-label="وضعیت تحصیلی">
     <section class="card border-0">
       <div class="card-body">
         <h2 class="h6 mb-3">وضعیت تحصیلی</h2>
