@@ -72,4 +72,46 @@
       name.textContent = input.files.length ? input.files[0].name : "فایلی انتخاب نشده";
     });
   });
+
+  // ----- animated open/close for all <details> menus -----
+  // Native <details> closes instantly (removes `open` attribute), so the
+  // CSS max-height transition only works on open. Intercept summary clicks
+  // to animate closing, then remove `open` after the transition ends.
+  document.querySelectorAll("details").forEach((details) => {
+    const summary = details.querySelector("summary");
+    const content = details.querySelector(":scope > *:not(summary)");
+    if (!summary || !content) return;
+
+    let animating = false;
+
+    summary.addEventListener("click", (event) => {
+      if (animating) return;
+
+      if (details.open) {
+        // Closing: prevent instant snap, slide max-height down, then close
+        event.preventDefault();
+        animating = true;
+
+        const startHeight = content.scrollHeight;
+        content.style.maxHeight = startHeight + "px";
+        content.style.overflow = "hidden";
+
+        // Force reflow so the transition starts from the captured height
+        content.offsetHeight;
+
+        content.style.maxHeight = "0";
+
+        const onEnd = () => {
+          content.removeEventListener("transitionend", onEnd);
+          details.open = false;
+          content.style.maxHeight = "";
+          content.style.overflow = "";
+          animating = false;
+        };
+
+        content.addEventListener("transitionend", onEnd, { once: true });
+      }
+      // Opening: native toggle + CSS handles the slide-down
+    });
+  });
 })();
