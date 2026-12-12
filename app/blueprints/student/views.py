@@ -378,6 +378,7 @@ def preview_profile_import():
         "reported_units": parsed.reported_units,
         "warnings": parsed.warnings,
         "completed_terms": parsed.completed_terms,
+        "current_term": parsed.completed_terms + 1 if parsed.completed_terms else None,
         "unknown_codes": _unknown_codes(parsed.course_codes, _chart_id(student)),
         "course_names": _preview_course_names(parsed.course_codes, _chart_id(student)),
     }
@@ -424,11 +425,22 @@ def confirm_profile_import():
         if gpa is None or not 0 <= gpa <= 20:
             flash("معدل ترم قبل باید عددی بین ۰ تا ۲۰ باشد.", "danger")
             return redirect(url_for("student.data_entry"))
+        raw_current_term = normalize_text(request.form.get("current_term", "")).strip()
+        if "current_term" in request.form:
+            current_term = _parse_small_int(raw_current_term) if raw_current_term else None
+            if raw_current_term and (
+                current_term is None or not 2 <= current_term <= 8
+            ):
+                flash("ترم کنونی باید عدد صحیحی بین ۲ تا ۸ باشد.", "danger")
+                return redirect(url_for("student.data_entry"))
+        else:
+            completed_terms = _parse_small_int(request.form.get("completed_terms"))
+            current_term = completed_terms + 1 if completed_terms else None
+
         student = db.session.get(Student, student_code)
         student.previous_gpa = gpa
         student.transcript_at = datetime.utcnow()
-        completed_terms = _parse_small_int(request.form.get("completed_terms"))
-        student.current_term = completed_terms + 1 if completed_terms else None
+        student.current_term = current_term
         student.passed_units = _parse_small_int(request.form.get("passed_units"))
         PassedCourse.query.filter_by(student_code=student_code).delete(
             synchronize_session=False
@@ -803,17 +815,46 @@ def save_profile():
     if gpa is None or not 0 <= gpa <= 20:
         flash("معدل ترم قبل باید عددی بین ۰ تا ۲۰ باشد.", "danger")
         return redirect(url_for("student.profile"))
+    raw_current_term = normalize_text(request.form.get("current_term", "")).strip()
+    current_term = _parse_small_int(raw_current_term) if raw_current_term else None
+    if raw_current_term and (current_term is None or not 2 <= current_term <= 8):
+        flash("ترم کنونی باید عدد صحیحی بین ۲ تا ۸ باشد.", "danger")
+        return redirect(url_for("student.profile"))
+
     course_codes = set(request.form.getlist("passed_course_codes"))
+    chart_id = _chart_id(student)
+    catalog_courses = Course.query.filter_by(chart_id=chart_id).all()
     known_codes = {
         code
         for (code,) in db.session.query(Course.code).filter(
-            Course.chart_id == _chart_id(student), Course.code.in_(course_codes)
+            Course.chart_id == chart_id, Course.code.in_(course_codes)
         )
     }
     if len(known_codes) != len(course_codes):
         flash("یک یا چند کد درس انتخاب‌شده معتبر نیست.", "danger")
         return redirect(url_for("student.profile"))
 
+    previous_context = _student_rule_context(student)
+    old_catalog_units = total_units(
+        course
+        for course in catalog_courses
+        if course.code in previous_context["passed"]
+    )
+    unmatched_units = max(
+        0, (previous_context["passed_units"] or 0) - old_catalog_units
+    )
+    equivalents = [
+        (item.course_code, item.equivalent_codes)
+        for item in CourseEquivalent.query.filter_by(chart_id=chart_id)
+    ]
+    updated_passed = expand_passed(course_codes, equivalents)
+    # Keep transcript credits that do not map to courses in the current catalog.
+    student.passed_units = unmatched_units + total_units(
+        course
+        for course in catalog_courses
+        if course.code in updated_passed
+    )
+    student.current_term = current_term
     student.previous_gpa = gpa
     student.profile_at = datetime.utcnow()
     PassedCourse.query.filter_by(student_code=student.student_code).delete(

@@ -98,7 +98,7 @@
 
       <section class="card border-0 mb-4">
         <div class="card-body p-4">
-          <h2 class="h5 mb-3">اطلاعات تحصیلی (معدل)</h2>
+          <h2 class="h5 mb-3">اطلاعات تحصیلی</h2>
           <div class="row g-3 align-items-end">
             <div class="col-12 col-sm-6 col-md-4">
               <label class="form-label" for="previous_gpa">معدل ترم قبل</label>
@@ -106,8 +106,14 @@
                      min="0" max="20" step="0.01" inputmode="decimal"
                      value="{{ student.previous_gpa if student.previous_gpa is not none else '' }}" required>
             </div>
+            <div class="col-12 col-sm-6 col-md-3">
+              <label class="form-label" for="current_term">ترم کنونی</label>
+              <input class="form-control" id="current_term" name="current_term" type="number"
+                     min="2" max="8" step="1" inputmode="numeric"
+                     value="{{ student.current_term if student.current_term is not none else '' }}">
+            </div>
             <div class="col-12 col-md">
-              <p class="form-text mb-2">معدل باید بین ۰ تا ۲۰ باشد. انتخاب واحد از ترم دوم به بعد ممکن است؛ معدل ترم قبل سقف واحد شما را تعیین می‌کند.</p>
+              <p class="form-text mb-2">معدل باید بین ۰ تا ۲۰ و ترم کنونی بین ۲ تا ۸ باشد. معدل ترم قبل سقف واحد را تعیین می‌کند؛ ترم و درس‌های گذرانده‌شده در بررسی شرایط اخذ اثر دارند.</p>
             </div>
           </div>
         </div>
