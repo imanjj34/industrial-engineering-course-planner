@@ -1,8 +1,8 @@
 /* Components. Colours come from theme.css tokens, so light and dark share this file. */
 @font-face {
   font-family: Vazirmatn;
-  src: url("../fonts/Vazirmatn-Regular.woff2") format("woff2");
-  font-display: swap;
+  src: url("../fonts/Vazirmatn-Regular.woff2?v=1") format("woff2");
+  font-display: optional;
 }
 body { font-family: Vazirmatn, sans-serif; background: var(--app-bg); color: var(--app-text); min-height: 100vh; display: flex; flex-direction: column; }
 main { flex: 1 0 auto; }

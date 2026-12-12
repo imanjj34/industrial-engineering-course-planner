@@ -71,6 +71,11 @@ def _add_headers(response):
     response.headers.setdefault("Permissions-Policy", _PERMISSIONS)
     response.headers.setdefault("Cross-Origin-Opener-Policy", "same-origin")
     response.headers.setdefault("Content-Security-Policy", _csp(g.get("csp_nonce", "")))
+    if (
+        request.endpoint == "static"
+        and request.path == "/static/fonts/Vazirmatn-Regular.woff2"
+    ):
+        response.headers["Cache-Control"] = "public, max-age=31536000, immutable"
     if response.mimetype in {"text/html", "application/json"} and request.endpoint != "static":
         # pages show personal study data: never keep them in a shared cache
         response.headers["Cache-Control"] = "no-store"

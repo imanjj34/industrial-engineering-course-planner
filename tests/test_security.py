@@ -46,6 +46,22 @@ def test_security_headers_and_nonce_csp_on_every_page():
     assert "Strict-Transport-Security" not in headers                            # plain http, HSTS off
 
 
+def test_local_font_is_preloaded_and_cached_for_its_version():
+    client = make_app().test_client()
+    page = client.get("/login").get_data(as_text=True)
+    font_url = "/static/fonts/Vazirmatn-Regular.woff2?v=1"
+    assert f'href="{font_url}"' in page
+    assert 'as="font" type="font/woff2" crossorigin' in page
+
+    css = client.get("/static/css/app.css").get_data(as_text=True)
+    assert 'url("../fonts/Vazirmatn-Regular.woff2?v=1")' in css
+    assert "font-display: optional" in css
+
+    font = client.get(font_url)
+    assert font.status_code == 200
+    assert font.headers["Cache-Control"] == "public, max-age=31536000, immutable"
+
+
 def test_each_response_gets_a_fresh_nonce_that_inline_scripts_use():
     client = make_app().test_client()
     first = client.get("/login").headers["Content-Security-Policy"]

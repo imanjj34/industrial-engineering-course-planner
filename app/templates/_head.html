@@ -10,6 +10,8 @@
     document.documentElement.setAttribute("data-bs-theme", dark ? "dark" : "light");
   })();
 </script>
+<link rel="preload" href="{{ url_for('static', filename='fonts/Vazirmatn-Regular.woff2', v=1) }}"
+      as="font" type="font/woff2" crossorigin>
 <link href="{{ url_for('static', filename='vendor/bootstrap.rtl.min.css') }}" rel="stylesheet">
 <link href="{{ url_for('static', filename='css/theme.css') }}" rel="stylesheet">
 <link href="{{ url_for('static', filename='css/app.css') }}" rel="stylesheet">
