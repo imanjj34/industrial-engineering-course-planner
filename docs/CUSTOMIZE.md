@@ -16,7 +16,12 @@
 | `contact_label` | عنوان بخش ارتباط | `"ارتباط با ما"` |
 | `contact_email` | ایمیل ارتباط (خالی = نمایش داده نمی‌شود) | `"industrial@example.ac.ir"` |
 | `contact_url` | لینک صفحهٔ ارتباط (خالی = پنهان) | `"https://example.ac.ir/contact"` |
-| `version` | شمارهٔ نسخه | `"1.1"` |
+| `developer_name` | نام توسعه‌دهندهٔ نمایش‌داده‌شده در فوتر (خالی = پنهان) | `"نام توسعه‌دهنده"` |
+| `developer_email` | ایمیل عمومی توسعه‌دهنده (خالی = پنهان) | `"developer@example.com"` |
+| `developer_telegram` | شناسهٔ عمومی تلگرام توسعه‌دهنده (خالی = پنهان) | `"@username"` |
+| `version` | شمارهٔ نسخه با قالب `major.minor.patch` | `"1.1.0"` |
+
+برای هر رفع باگ، بخش `patch` را یک واحد افزایش دهید؛ برای نمونه، `1.1.0` به `1.1.1` تبدیل می‌شود.
 
 برای **تغییر چیدمان فوتر** (افزودن ستون، لینک یا لوگو): فایل `app/templates/_footer.html`.
 برای تغییر **منوی بالا** (افزودن یا حذف لینک): `app/templates/student/base.html` (دانشجو) و `app/templates/admin/base.html` (مدیر).

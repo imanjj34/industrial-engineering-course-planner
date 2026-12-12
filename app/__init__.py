@@ -92,6 +92,7 @@ _ADDITIVE_COLUMNS = {
         "transcript_at": "DATETIME",
         "prereg_at": "DATETIME",
         "profile_at": "DATETIME",
+        "last_seen_at": "DATETIME",
     },
 }
 

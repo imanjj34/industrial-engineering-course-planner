@@ -22,7 +22,9 @@ from ...models import (
     Chart,
     Course,
     Offering,
+    PassedCourse,
     PreRegistered,
+    PreRegisteredCourse,
     Student,
 )
 from ...services.charts import (
@@ -293,6 +295,69 @@ def sample_workbook():
 @admin_bp.get("/stats")
 @admin_required
 def stats():
+    per_page = 50
+    student_count = Student.query.filter_by(is_guest=False).count()
+    guest_count = Student.query.filter_by(is_guest=True).count()
+    page_count = max((student_count + per_page - 1) // per_page, 1)
+    page = min(max(request.args.get("page", 1, type=int) or 1, 1), page_count)
+
+    student_records = (
+        db.session.query(Student, Chart.title)
+        .outerjoin(Chart, Chart.id == Student.chart_id)
+        .filter(Student.is_guest.is_(False))
+        .order_by(Student.created_at.desc(), Student.student_code.asc())
+        .offset((page - 1) * per_page)
+        .limit(per_page)
+        .all()
+    )
+    student_codes = [student.student_code for student, _ in student_records]
+
+    passed_counts = dict(
+        db.session.query(PassedCourse.student_code, func.count())
+        .filter(PassedCourse.student_code.in_(student_codes))
+        .group_by(PassedCourse.student_code)
+        .all()
+    )
+    prereg_counts = dict(
+        db.session.query(PreRegistered.student_code, func.count())
+        .filter(PreRegistered.student_code.in_(student_codes))
+        .group_by(PreRegistered.student_code)
+        .all()
+    )
+    prereg_course_counts = dict(
+        db.session.query(PreRegisteredCourse.student_code, func.count())
+        .filter(PreRegisteredCourse.student_code.in_(student_codes))
+        .group_by(PreRegisteredCourse.student_code)
+        .all()
+    )
+
+    student_rows = []
+    for student, chart_title in student_records:
+        last_data_update = max(
+            (
+                timestamp
+                for timestamp in (
+                    student.transcript_at,
+                    student.prereg_at,
+                    student.profile_at,
+                )
+                if timestamp is not None
+            ),
+            default=None,
+        )
+        student_rows.append(
+            {
+                "student": student,
+                "chart_title": chart_title,
+                "passed_count": passed_counts.get(student.student_code, 0),
+                "prereg_count": (
+                    prereg_counts.get(student.student_code, 0)
+                    + prereg_course_counts.get(student.student_code, 0)
+                ),
+                "last_data_update": last_data_update,
+            }
+        )
+
     instructor_count = (
         db.session.query(func.count(func.distinct(Offering.instructor))).scalar() or 0
     )
@@ -302,8 +367,11 @@ def stats():
         group_count=Offering.query.count(),
         instructor_count=instructor_count,
         charts=_chart_rows(),
-        student_count=Student.query.filter_by(is_guest=False).count(),
-        guest_count=Student.query.filter_by(is_guest=True).count(),
+        student_count=student_count,
+        guest_count=guest_count,
+        student_rows=student_rows,
+        current_page=page,
+        page_count=page_count,
     )
 
 

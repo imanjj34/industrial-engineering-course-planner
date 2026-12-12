@@ -1,6 +1,6 @@
 import math
 import secrets
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 import re
 from urllib.parse import urlparse
 from functools import wraps
@@ -123,6 +123,7 @@ def login():
             if student is None:
                 student = Student(student_code=student_code)
                 db.session.add(student)
+            student.last_seen_at = datetime.now(timezone.utc).replace(tzinfo=None)
             if student.chart_id is None:
                 # the first three digits name the entry year, e.g. 403......
                 chart = detect_chart(student_code)
@@ -143,7 +144,13 @@ def guest_login():
         return redirect(url_for("student.login"))
     _purge_old_guests()
     code = "guest-" + secrets.token_hex(8)
-    db.session.add(Student(student_code=code, is_guest=True))
+    db.session.add(
+        Student(
+            student_code=code,
+            is_guest=True,
+            last_seen_at=datetime.now(timezone.utc).replace(tzinfo=None),
+        )
+    )
     db.session.commit()
     session.clear()
     session["student_code"] = code

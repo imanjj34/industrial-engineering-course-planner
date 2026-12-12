@@ -167,6 +167,8 @@ def test_admin_stats_count_courses_groups_and_unique_instructors(admin_app):
         b"2",
         b"3",
         b"2",
+        b"0",
+        b"0",
     ]
 
 

@@ -121,6 +121,7 @@ class Student(db.Model):
     transcript_at = db.Column(db.DateTime, nullable=True)
     prereg_at = db.Column(db.DateTime, nullable=True)
     profile_at = db.Column(db.DateTime, nullable=True)
+    last_seen_at = db.Column(db.DateTime, nullable=True)
 
 
 class PassedCourse(db.Model):

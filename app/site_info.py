@@ -8,9 +8,12 @@ SITE = {
     "organization": "دانشگاه یزد",
     "department": "گروه مهندسی صنایع، پردیس فنی و مهندسی",
     "tagline": "ابزار کمکی برنامه‌ریزی انتخاب واحد؛ ثبت‌نام رسمی فقط در سامانه گلستان انجام می‌شود.",
-    "privacy": "فقط کد دروس گذرانده، معدل ترم قبل و انتخاب‌های شما ذخیره می‌شود؛ فایل PDF، نام و نمره‌ها ذخیره نمی‌شود.",
+    "privacy": "اطلاعات وارد شده محفوظ است، نمره‌های هر درس، کد ملی و فایل PDF ذخیره نمی‌شود.",
     "contact_label": "ارتباط با ما",
     "contact_email": "",          # e.g. "industrial@example.ac.ir"; empty = hidden
     "contact_url": "",            # e.g. "https://example.ac.ir/contact"; empty = hidden
-    "version": "1.0",
+    "developer_name": "ایمان مهرابی",
+    "developer_email": "imanmehrabe@gmail.com",
+    "developer_telegram": "@imehrabi",
+    "version": "1.1.0",
 }

@@ -19,4 +19,79 @@
     </div></div>
   </div>
 </div>
+<h2 class="h5 mt-4 mb-3">آمار کاربران</h2>
+<div class="row g-3 mb-4">
+  <div class="col-md-4">
+    <div class="card border-0"><div class="card-body">
+      <div class="text-secondary">تعداد دانشجویان</div><div class="display-6">{{ student_count }}</div>
+    </div></div>
+  </div>
+  <div class="col-md-4">
+    <div class="card border-0"><div class="card-body">
+      <div class="text-secondary">تعداد کاربران مهمان</div><div class="display-6">{{ guest_count }}</div>
+    </div></div>
+  </div>
+</div>
+
+<section aria-labelledby="student-list-heading">
+  <h2 class="h5 mb-3" id="student-list-heading">اطلاعات دانشجویان</h2>
+  <div class="table-responsive">
+    <table class="table align-middle">
+      <thead class="thead-soft">
+        <tr>
+          <th scope="col">کد دانشجویی</th>
+          <th scope="col">چارت</th>
+          <th scope="col">ترم جاری</th>
+          <th scope="col">معدل ترم قبل</th>
+          <th scope="col">واحد گذرانده</th>
+          <th scope="col">درس‌های گذرانده</th>
+          <th scope="col">درس‌های پیش‌ثبت‌نامی</th>
+          <th scope="col">تاریخ ورود</th>
+          <th scope="col">آخرین به‌روزرسانی داده</th>
+          <th scope="col">آخرین ورود موفق</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for row in student_rows %}
+        <tr>
+          <th scope="row"><bdi>{{ row.student.student_code }}</bdi></th>
+          <td>{{ row.chart_title or "—" }}</td>
+          <td>{{ row.student.current_term if row.student.current_term is not none else "—" }}</td>
+          <td>
+            {% if row.student.previous_gpa is not none %}
+            <bdi>{{ "%.2f"|format(row.student.previous_gpa) }}</bdi>
+            {% else %}—{% endif %}
+          </td>
+          <td>{{ row.student.passed_units if row.student.passed_units is not none else "—" }}</td>
+          <td>{{ row.passed_count }}</td>
+          <td>{{ row.prereg_count }}</td>
+          <td><bdi>{{ jalali_datetime(row.student.created_at) or "—" }}</bdi></td>
+          <td><bdi>{{ jalali_datetime(row.last_data_update) or "—" }}</bdi></td>
+          <td>
+            {% if row.student.last_seen_at %}
+            <bdi>{{ jalali_datetime(row.student.last_seen_at) }}</bdi>
+            {% else %}ثبت نشده{% endif %}
+          </td>
+        </tr>
+        {% else %}
+        <tr><td class="text-center text-secondary" colspan="10">هنوز دانشجویی در سامانه ثبت نشده است.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+
+  {% if page_count > 1 %}
+  <nav aria-label="صفحه‌بندی فهرست دانشجویان">
+    <ul class="pagination justify-content-center">
+      {% if current_page > 1 %}
+      <li class="page-item"><a class="page-link" href="{{ url_for('admin.stats', page=current_page - 1) }}">قبلی</a></li>
+      {% endif %}
+      <li class="page-item disabled"><span class="page-link">صفحهٔ {{ current_page }} از {{ page_count }}</span></li>
+      {% if current_page < page_count %}
+      <li class="page-item"><a class="page-link" href="{{ url_for('admin.stats', page=current_page + 1) }}">بعدی</a></li>
+      {% endif %}
+    </ul>
+  </nav>
+  {% endif %}
+</section>
 {% endblock %}
