@@ -17,112 +17,128 @@
       <div class="card-body p-4">
         <h2 class="h5">بارگذاری فایل PDF گلستان</h2>
         <p class="text-secondary">فایل فقط در حافظه پردازش می‌شود و ذخیره نمی‌شود.</p>
-        <div class="row g-3">
-          <div class="col-12 col-md-6">
-            <form method="post" action="{{ url_for('student.preview_profile_import') }}"
-                  enctype="multipart/form-data">
-              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-              <input type="hidden" name="source" value="transcript">
+        <form method="post" action="{{ url_for('student.preview_profile_import') }}"
+              enctype="multipart/form-data">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <div class="row g-3 mb-3">
+            <div class="col-12 col-md-6">
               <label class="form-label" for="transcript-pdf">کارنامه دانشجو</label>
-              <input class="mb-2" id="transcript-pdf" name="pdf" type="file" data-persian
-                     accept=".pdf,application/pdf" required>
-              <button class="btn btn-outline-primary" type="submit">پیش‌نمایش کارنامه</button>
-            </form>
-          </div>
-          <div class="col-12 col-md-6">
-            <form method="post" action="{{ url_for('student.preview_profile_import') }}"
-                  enctype="multipart/form-data">
-              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-              <input type="hidden" name="source" value="preregistration">
+              <input class="form-control" id="transcript-pdf" name="transcript_pdf" type="file" data-persian
+                     accept=".pdf,application/pdf">
+            </div>
+            <div class="col-12 col-md-6">
               <label class="form-label" for="preregistration-pdf">نتیجه ثبت‌نام مقدماتی</label>
-              <input class="mb-2" id="preregistration-pdf" name="pdf" type="file" data-persian
-                     accept=".pdf,application/pdf" required>
-              <button class="btn btn-outline-primary" type="submit">پیش‌نمایش پیش‌ثبت‌نام</button>
-            </form>
+              <input class="form-control" id="preregistration-pdf" name="preregistration_pdf" type="file" data-persian
+                     accept=".pdf,application/pdf">
+            </div>
           </div>
-        </div>
+          <button class="btn btn-outline-primary" type="submit">پردازش و پیش‌نمایش</button>
+        </form>
       </div>
     </section>
 
-    {% if import_preview %}
+    {% if import_previews or import_errors %}
+    {% if import_errors %}
+    <section class="card border-0 mb-4">
+      <div class="card-body p-4">
+        <h2 class="h5">فایل‌های پردازش‌نشده</h2>
+        {% for error in import_errors %}
+        <div class="alert alert-danger mb-2" role="alert">
+          <strong>{{ error.label }}:</strong> {{ error.message }}
+        </div>
+        {% endfor %}
+      </div>
+    </section>
+    {% endif %}
+
+    {% if import_previews %}
     <section class="card border-primary mb-4">
       <div class="card-body p-4">
-        <h2 class="h5">پیش‌نمایش · منبع: {% if import_preview.source == "transcript" %}کارنامه دانشجو{% else %}نتیجه ثبت‌نام مقدماتی{% endif %}</h2>
-        {% if import_preview.source == "transcript" %}
-        <p>این‌ها را گذرانده‌ای و معدل ترم قبلت {{ "%.2f"|format(import_preview.gpa) }} است؛ درست است؟</p>
-        {% else %}
-        <p>این‌ها درس‌های پیش‌ثبت‌نامی هستند؛ درست است؟</p>
-        {% endif %}
-        <p class="text-secondary">
-          جمع واحد دروس: {{ import_preview.units }} · جمع اعلام‌شده در فایل: {{ import_preview.reported_units }}
-        </p>
-        {% if import_preview.warnings %}
-          {% for warning in import_preview.warnings %}
-          <div class="alert alert-warning" role="alert">{{ warning }}</div>
-          {% endfor %}
-        {% else %}
-          <div class="alert alert-success" role="status">جمع واحدها با مقدار اعلام‌شده در فایل مطابقت دارد.</div>
-        {% endif %}
-        {% if import_preview.unknown_codes %}
-        <div class="alert alert-info" role="status">
-          این کدها در فهرست ترم و جدول معادل‌ها نیستند و در محاسبه پیش‌نیازها تأثیری ندارند:
-          {{ import_preview.unknown_codes | join("، ") }}
-        </div>
-        {% endif %}
+        <h2 class="h5">پیش‌نمایش اطلاعات</h2>
         <form method="post" action="{{ url_for('student.confirm_profile_import') }}">
           <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-          <input type="hidden" name="source" value="{{ import_preview.source }}">
-          {% if import_preview.source == "transcript" %}
-          <input type="hidden" name="completed_terms" value="{{ import_preview.completed_terms or '' }}">
-          <input type="hidden" name="passed_units" value="{{ import_preview.reported_units }}">
-          {% endif %}
-          <div id="import-course-codes" class="row g-2 mb-3">
-            {% for code in import_preview.course_codes %}
-            <div class="col-12 col-sm-6 col-md-4 import-course-code">
-              <label class="form-label small">{{ import_preview.course_names.get(code, "درس خارج از فهرست ترم (کد قدیمی)") }}</label>
-              <input class="form-control" name="course_codes" value="{{ code }}" maxlength="7"
-                     inputmode="numeric" pattern="[0-9]{7}" aria-label="کد درس">
+          {% for source, import_preview in import_previews.items() %}
+          <section class="note-box mb-4" aria-labelledby="preview-{{ source }}-title">
+            <h3 class="h6" id="preview-{{ source }}-title">پیش‌نمایش · منبع: {% if source == "transcript" %}کارنامه دانشجو{% else %}نتیجه ثبت‌نام مقدماتی{% endif %}</h3>
+            {% if source == "transcript" %}
+            <p>این‌ها را{% if import_preview.completed_terms %} در {{ import_preview.completed_terms }} ترم{% endif %} گذرانده‌ای و معدل ترم قبلت {{ "%.2f"|format(import_preview.gpa) }} است؛ درست است؟</p>
+            {% else %}
+            <p>این‌ها درس‌های پیش‌ثبت‌نامی هستند؛ درست است؟</p>
+            {% endif %}
+            <p class="text-secondary">
+              جمع واحد دروس: {{ import_preview.units }} · جمع اعلام‌شده در فایل: {{ import_preview.reported_units }}
+            </p>
+            {% if import_preview.warnings %}
+              {% for warning in import_preview.warnings %}
+              <div class="alert alert-warning" role="alert">{{ warning }}</div>
+              {% endfor %}
+            {% else %}
+              <div class="alert alert-success" role="status">جمع واحدها با مقدار اعلام‌شده در فایل مطابقت دارد.</div>
+            {% endif %}
+            {% if import_preview.unknown_codes %}
+            <div class="alert alert-info" role="status">
+              این کدها در فهرست ترم و جدول معادل‌ها نیستند و در محاسبه پیش‌نیازها تأثیری ندارند:
+              {{ import_preview.unknown_codes | join("، ") }}
             </div>
-            {% endfor %}
-            <div class="col-12 col-sm-6 col-md-4 import-course-code">
-              <label class="form-label small">افزودن کد درس</label>
-              <input class="form-control" name="course_codes" maxlength="7" inputmode="numeric"
-                     pattern="[0-9]{7}" aria-label="کد درس جدید">
+            {% endif %}
+            <input type="hidden" name="source" value="{{ source }}">
+            {% if source == "transcript" %}
+            <input type="hidden" name="completed_terms" value="{{ import_preview.completed_terms or '' }}">
+            <input type="hidden" name="passed_units" value="{{ import_preview.reported_units }}">
+            {% endif %}
+            <div id="import-course-codes-{{ source }}" class="row g-2 mb-3">
+              {% for code in import_preview.course_codes %}
+              <div class="col-12 col-sm-6 col-md-4 import-course-code">
+                <label class="form-label small">{{ import_preview.course_names.get(code, "درس خارج از فهرست ترم (کد قدیمی)") }}</label>
+                <input class="form-control" name="{{ source }}_course_codes" value="{{ code }}" maxlength="7"
+                       inputmode="numeric" pattern="[0-9]{7}" aria-label="کد درس">
+              </div>
+              {% endfor %}
+              <div class="col-12 col-sm-6 col-md-4 import-course-code">
+                <label class="form-label small">افزودن کد درس</label>
+                <input class="form-control" name="{{ source }}_course_codes" maxlength="7" inputmode="numeric"
+                       pattern="[0-9]{7}" aria-label="کد درس جدید">
+              </div>
             </div>
-          </div>
-          <button class="btn btn-outline-secondary btn-sm mb-3" id="add-import-course-code"
-                  type="button">افزودن کد دیگر</button>
-          {% if import_preview.source == "transcript" %}
-          <div class="row g-3 mb-3">
-            <div class="col-12 col-sm-6">
-              <label class="form-label" for="import-previous-gpa">معدل ترم قبل</label>
-              <input class="form-control" id="import-previous-gpa" name="previous_gpa" type="number"
-                     min="0" max="20" step="0.01" value="{{ import_preview.gpa }}" required>
+            <button class="btn btn-outline-secondary btn-sm mb-3" type="button"
+                    data-add-course-code="{{ source }}">افزودن کد دیگر</button>
+            {% if source == "transcript" %}
+            <div class="row g-3 mb-3">
+              <div class="col-12 col-sm-6">
+                <label class="form-label" for="import-previous-gpa">معدل ترم قبل</label>
+                <input class="form-control" id="import-previous-gpa" name="previous_gpa" type="number"
+                       min="0" max="20" step="0.01" value="{{ import_preview.gpa }}" required>
+              </div>
+              <div class="col-12 col-sm-6">
+                <label class="form-label" for="import-current-term">ترم کنونی</label>
+                <input class="form-control" id="import-current-term" name="current_term" type="number"
+                       min="2" max="8" step="1" inputmode="numeric"
+                       value="{{ import_preview.current_term if import_preview.current_term is not none else '' }}">
+              </div>
             </div>
-            <div class="col-12 col-sm-6">
-              <label class="form-label" for="import-current-term">ترم کنونی</label>
-              <input class="form-control" id="import-current-term" name="current_term" type="number"
-                     min="2" max="8" step="1" inputmode="numeric"
-                     value="{{ import_preview.current_term if import_preview.current_term is not none else '' }}">
-            </div>
-          </div>
-          {% endif %}
+            {% endif %}
+          </section>
+          {% endfor %}
           <button class="btn btn-primary" type="submit">تأیید و ذخیره</button>
           <a class="btn btn-link" href="{{ url_for('student.profile') }}">لغو</a>
         </form>
       </div>
     </section>
     <script nonce="{{ csp_nonce() }}">
-      document.getElementById("add-import-course-code").addEventListener("click", () => {
-        const container = document.getElementById("import-course-codes");
-        const field = document.createElement("div");
-        field.className = "col-12 col-sm-6 col-md-4 import-course-code";
-        field.innerHTML = '<label class="form-label small">کد درس</label>' +
-          '<input class="form-control" name="course_codes" maxlength="7" inputmode="numeric" ' +
-          'pattern="[0-9]{7}" aria-label="کد درس جدید">';
-        container.appendChild(field);
+      document.querySelectorAll("[data-add-course-code]").forEach((button) => {
+        button.addEventListener("click", () => {
+          const source = button.dataset.addCourseCode;
+          const container = document.getElementById(`import-course-codes-${source}`);
+          const field = document.createElement("div");
+          field.className = "col-12 col-sm-6 col-md-4 import-course-code";
+          field.innerHTML = '<label class="form-label small">کد درس</label>' +
+            `<input class="form-control" name="${source}_course_codes" maxlength="7" inputmode="numeric" ` +
+            'pattern="[0-9]{7}" aria-label="کد درس جدید">';
+          container.appendChild(field);
+        });
       });
     </script>
+    {% endif %}
     {% endif %}
 
     {% if student.transcript_at or student.prereg_at or student.profile_at %}

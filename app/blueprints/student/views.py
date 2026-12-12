@@ -233,7 +233,10 @@ def home():
 @student_required
 def data_entry():
     return render_template(
-        "student/data_entry.html", import_preview=None, **_entered_data_summary()
+        "student/data_entry.html",
+        import_previews={},
+        import_errors=[],
+        **_entered_data_summary(),
     )
 
 
@@ -350,127 +353,176 @@ def _render_profile():
 @student_required
 def preview_profile_import():
     student = db.session.get(Student, session["student_code"])
-    source = request.form.get("source")
-    uploaded_pdf = request.files.get("pdf")
-    if source not in {"transcript", "preregistration"}:
-        flash("نوع فایل مشخص نشده است.", "danger")
-        return redirect(url_for("student.data_entry"))
-    if (
-        uploaded_pdf is None
-        or not uploaded_pdf.filename
-        or Path(uploaded_pdf.filename).suffix.casefold() != ".pdf"
-    ):
-        flash("یک فایل PDF انتخاب کنید.", "danger")
-        return redirect(url_for("student.data_entry"))
+    uploads = [
+        ("transcript", request.files.get("transcript_pdf")),
+        ("preregistration", request.files.get("preregistration_pdf")),
+    ]
+    legacy_source = request.form.get("source")
+    legacy_pdf = request.files.get("pdf")
+    if not any(upload and upload.filename for _, upload in uploads):
+        if (
+            legacy_source in {"transcript", "preregistration"}
+            and legacy_pdf
+            and legacy_pdf.filename
+        ):
+            uploads = [(legacy_source, legacy_pdf)]
+        else:
+            flash("حداقل یکی از فایل‌های PDF را انتخاب کنید.", "danger")
+            return redirect(url_for("student.data_entry"))
 
-    try:
-        parsed = (
-            parse_transcript_pdf(uploaded_pdf.stream.read())
-            if source == "transcript"
-            else parse_preregistration_pdf(uploaded_pdf.stream.read())
-        )
-    except GolestanParseError as error:
-        flash(str(error), "danger")
-        return redirect(url_for("student.data_entry"))
+    previews = {}
+    errors = []
+    for source, uploaded_pdf in uploads:
+        if uploaded_pdf is None or not uploaded_pdf.filename:
+            continue
+        label = "کارنامه دانشجو" if source == "transcript" else "نتیجه ثبت‌نام مقدماتی"
+        if Path(uploaded_pdf.filename).suffix.casefold() != ".pdf":
+            errors.append(
+                {"source": source, "label": label, "message": "فقط فایل PDF پذیرفته می‌شود."}
+            )
+            continue
 
-    if source == "transcript" and parsed.student_code != session["student_code"]:
-        flash("کد دانشجویی کارنامه با حساب واردشده مطابقت ندارد.", "danger")
-        return redirect(url_for("student.data_entry"))
+        try:
+            parsed = (
+                parse_transcript_pdf(uploaded_pdf.stream.read())
+                if source == "transcript"
+                else parse_preregistration_pdf(uploaded_pdf.stream.read())
+            )
+        except GolestanParseError as error:
+            errors.append({"source": source, "label": label, "message": str(error)})
+            continue
 
-    import_preview = {
-        "source": parsed.source,
-        "course_codes": parsed.course_codes,
-        "gpa": parsed.gpa,
-        "units": parsed.units,
-        "reported_units": parsed.reported_units,
-        "warnings": parsed.warnings,
-        "completed_terms": parsed.completed_terms,
-        "current_term": parsed.completed_terms + 1 if parsed.completed_terms else None,
-        "unknown_codes": _unknown_codes(parsed.course_codes, _chart_id(student)),
-        "course_names": _preview_course_names(parsed.course_codes, _chart_id(student)),
-    }
+        if source == "transcript" and parsed.student_code != session["student_code"]:
+            errors.append(
+                {
+                    "source": source,
+                    "label": label,
+                    "message": "کد دانشجویی کارنامه با حساب واردشده مطابقت ندارد.",
+                }
+            )
+            continue
+
+        previews[source] = {
+            "source": source,
+            "course_codes": parsed.course_codes,
+            "gpa": parsed.gpa,
+            "units": parsed.units,
+            "reported_units": parsed.reported_units,
+            "warnings": parsed.warnings,
+            "completed_terms": parsed.completed_terms,
+            "current_term": parsed.completed_terms + 1 if parsed.completed_terms else None,
+            "unknown_codes": _unknown_codes(parsed.course_codes, _chart_id(student)),
+            "course_names": _preview_course_names(parsed.course_codes, _chart_id(student)),
+        }
+
     return render_template(
-        "student/data_entry.html", import_preview=import_preview, **_entered_data_summary()
+        "student/data_entry.html",
+        import_previews=previews,
+        import_errors=errors,
+        **_entered_data_summary(),
     )
 
 
 @student_bp.post("/profile/import/confirm")
 @student_required
 def confirm_profile_import():
-    source = request.form.get("source")
-    if source not in {"transcript", "preregistration"}:
+    sources = request.form.getlist("source")
+    if not sources:
+        legacy_source = request.form.get("source")
+        sources = [legacy_source] if legacy_source else []
+    if (
+        not sources
+        or len(set(sources)) != len(sources)
+        or any(source not in {"transcript", "preregistration"} for source in sources)
+    ):
         flash("نوع فایل برای ذخیره معتبر نیست.", "danger")
         return redirect(url_for("student.data_entry"))
 
-    course_codes = {
-        normalize_text(value).strip()
-        for value in request.form.getlist("course_codes")
-        if normalize_text(value).strip()
-    }
-    if not course_codes or any(
-        re.fullmatch(r"[0-9]{7}", code) is None for code in course_codes
-    ):
-        flash("کدهای درس باید هفت‌رقمی باشند.", "danger")
-        return redirect(url_for("student.data_entry"))
-    if source != "transcript":
-        known_codes = {
-            code
-            for (code,) in db.session.query(Course.code).filter(
-                Course.chart_id == _chart_id(db.session.get(Student, session["student_code"])),
-                Course.code.in_(course_codes),
-            )
-        }
-        if known_codes != course_codes:
-            flash("یک یا چند کد درس در فهرست دروس پیدا نشد.", "danger")
-            return redirect(url_for("student.data_entry"))
-    # Transcript codes may be old codes of renamed courses; they are kept and
-    # counted through the equivalents sheet, so unknown codes are not an error.
-
     student_code = session["student_code"]
-    if source == "transcript":
-        gpa = _parse_gpa(request.form.get("previous_gpa", ""))
-        if gpa is None or not 0 <= gpa <= 20:
-            flash("معدل ترم قبل باید عددی بین ۰ تا ۲۰ باشد.", "danger")
+    student = db.session.get(Student, student_code)
+    chart_id = _chart_id(student)
+    validated = {}
+    for source in sources:
+        submitted_codes = request.form.getlist(f"{source}_course_codes")
+        if not submitted_codes:
+            submitted_codes = request.form.getlist("course_codes")
+        course_codes = {
+            normalize_text(value).strip()
+            for value in submitted_codes
+            if normalize_text(value).strip()
+        }
+        if not course_codes or any(
+            re.fullmatch(r"[0-9]{7}", code) is None for code in course_codes
+        ):
+            flash("کدهای درس باید هفت‌رقمی باشند.", "danger")
             return redirect(url_for("student.data_entry"))
-        raw_current_term = normalize_text(request.form.get("current_term", "")).strip()
-        if "current_term" in request.form:
-            current_term = _parse_small_int(raw_current_term) if raw_current_term else None
-            if raw_current_term and (
-                current_term is None or not 2 <= current_term <= 8
-            ):
-                flash("ترم کنونی باید عدد صحیحی بین ۲ تا ۸ باشد.", "danger")
-                return redirect(url_for("student.data_entry"))
-        else:
-            completed_terms = _parse_small_int(request.form.get("completed_terms"))
-            current_term = completed_terms + 1 if completed_terms else None
 
-        student = db.session.get(Student, student_code)
-        student.previous_gpa = gpa
-        student.transcript_at = datetime.utcnow()
-        student.current_term = current_term
-        student.passed_units = _parse_small_int(request.form.get("passed_units"))
-        PassedCourse.query.filter_by(student_code=student_code).delete(
-            synchronize_session=False
-        )
-        db.session.add_all(
-            PassedCourse(student_code=student_code, course_code=code)
-            for code in sorted(course_codes)
-        )
-        flash("کد درس‌های گذرانده و معدل ذخیره شد.", "success")
-        _flash_next("مرحلهٔ بعد: بررسی اطلاعات تحصیلی", "student.profile")
-    else:
-        db.session.get(Student, student_code).prereg_at = datetime.utcnow()
-        PreRegisteredCourse.query.filter_by(student_code=student_code).delete(
-            synchronize_session=False
-        )
-        db.session.add_all(
-            PreRegisteredCourse(student_code=student_code, course_code=code)
-            for code in sorted(course_codes)
-        )
-        flash("کد درس‌های پیش‌ثبت‌نامی ذخیره شد.", "success")
-        _flash_next("مرحلهٔ بعد: دروس قابل اخذ", "student.courses")
+        if source == "transcript":
+            gpa = _parse_gpa(request.form.get("previous_gpa", ""))
+            if gpa is None or not 0 <= gpa <= 20:
+                flash("معدل ترم قبل باید عددی بین ۰ تا ۲۰ باشد.", "danger")
+                return redirect(url_for("student.data_entry"))
+            raw_current_term = normalize_text(request.form.get("current_term", "")).strip()
+            if "current_term" in request.form:
+                current_term = _parse_small_int(raw_current_term) if raw_current_term else None
+                if raw_current_term and (
+                    current_term is None or not 2 <= current_term <= 8
+                ):
+                    flash("ترم کنونی باید عدد صحیحی بین ۲ تا ۸ باشد.", "danger")
+                    return redirect(url_for("student.data_entry"))
+            else:
+                completed_terms = _parse_small_int(request.form.get("completed_terms"))
+                current_term = completed_terms + 1 if completed_terms else None
+            validated[source] = {
+                "course_codes": course_codes,
+                "gpa": gpa,
+                "current_term": current_term,
+                "passed_units": _parse_small_int(request.form.get("passed_units")),
+            }
+        else:
+            known_codes = {
+                code
+                for (code,) in db.session.query(Course.code).filter(
+                    Course.chart_id == chart_id,
+                    Course.code.in_(course_codes),
+                )
+            }
+            if known_codes != course_codes:
+                flash("یک یا چند کد درس در فهرست دروس پیدا نشد.", "danger")
+                return redirect(url_for("student.data_entry"))
+            validated[source] = {"course_codes": course_codes}
+
+    for source, data in validated.items():
+        course_codes = data["course_codes"]
+        if source == "transcript":
+            student.previous_gpa = data["gpa"]
+            student.transcript_at = datetime.utcnow()
+            student.current_term = data["current_term"]
+            student.passed_units = data["passed_units"]
+            PassedCourse.query.filter_by(student_code=student_code).delete(
+                synchronize_session=False
+            )
+            db.session.add_all(
+                PassedCourse(student_code=student_code, course_code=code)
+                for code in sorted(course_codes)
+            )
+            flash("کد درس‌های گذرانده و معدل ذخیره شد.", "success")
+        else:
+            student.prereg_at = datetime.utcnow()
+            PreRegisteredCourse.query.filter_by(student_code=student_code).delete(
+                synchronize_session=False
+            )
+            db.session.add_all(
+                PreRegisteredCourse(student_code=student_code, course_code=code)
+                for code in sorted(course_codes)
+            )
+            flash("کد درس‌های پیش‌ثبت‌نامی ذخیره شد.", "success")
 
     db.session.commit()
+    if "transcript" in validated:
+        _flash_next("مرحلهٔ بعد: بررسی اطلاعات تحصیلی", "student.profile")
+    else:
+        _flash_next("مرحلهٔ بعد: دروس قابل اخذ", "student.courses")
     return redirect(url_for("student.data_entry"))
 
 
