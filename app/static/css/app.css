@@ -51,7 +51,7 @@ a { color: var(--app-link); }
   .app-nav .nav-links {
     display: flex; width: 100%; flex-direction: column;
     align-items: stretch !important; gap: .25rem; padding-top: .5rem;
-    max-height: 0; overflow: hidden; transition: max-height 0.6s ease;
+    max-height: 0; overflow: hidden; transition: max-height 0.35s ease;
   }
   .app-nav .nav-links.open { max-height: 80vh; }
   .app-nav .nav-links a { padding: .6rem .25rem; border-top: 1px solid var(--app-border); }
@@ -129,7 +129,7 @@ details[open] > .disclosure-summary::after { transform: rotate(-135deg); }
 
 /* ----- animated openable <details> menus ----- */
 details > *:not(summary) {
-  max-height: 0; overflow: hidden; transition: max-height 0.6s ease;
+  max-height: 0; overflow: hidden; transition: max-height 0.35s ease;
 }
 details[open] > *:not(summary) { max-height: 100vh; }
 .offering-choice { background: var(--app-surface); }
