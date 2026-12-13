@@ -1,4 +1,4 @@
-bind = "unix:/run/selection-app/gunicorn.sock"
+bind = "0.0.0.0:$PORT"
 workers = 2
 worker_class = "sync"
 timeout = 120
@@ -8,3 +8,6 @@ umask = 0o007
 accesslog = "-"
 errorlog = "-"
 capture_output = True
+# Railway persistent disk at /data — SQLite db lives there if
+# DATABASE_URL=sqlite:////data/app.db is set in Railway env.
+worker_tmp_dir = "/data"

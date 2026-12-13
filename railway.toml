@@ -1,0 +1,20 @@
+[build]
+  builder = "nixpacks"
+  buildCommand = "pip install -r requirements.txt"
+  installCommand = ""
+
+[deploy]
+  healthcheckPath = "/"
+  healthcheckTimeout = 100
+  restartPolicyType = "on-failure"
+  restartPolicyMaxRetries = 10
+
+[[services]]
+  name = "web"
+  source = "."
+  healthcheckPath = "/"
+
+[[volumes]]
+  name = "app-data"
+  mountPath = "/data"
+  size = "1GB"
