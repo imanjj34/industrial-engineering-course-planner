@@ -13,6 +13,7 @@
   name = "web"
   source = "."
   healthcheckPath = "/"
+  startCommand = "python run.py"
 
 [[volumes]]
   name = "app-data"
