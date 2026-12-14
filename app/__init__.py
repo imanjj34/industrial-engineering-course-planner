@@ -2,8 +2,8 @@ import os
 from collections.abc import Mapping
 from io import BytesIO
 
-from flask import Flask, Request
-from sqlalchemy import inspect, text
+from flask import Flask, Request, jsonify
+from sqlalchemy import event, inspect, text
 from werkzeug.security import generate_password_hash
 
 from .config import Config
@@ -31,8 +31,12 @@ def create_app(config_object=None):
         else:
             app.config.from_object(config_object)
 
+    if not app.config.get("SECRET_KEY"):
+        app.logger.warning("SECRET_KEY is not set; sessions and CSRF will fail until configured.")
+
     init_security(app)          # first, so the HTTPS rules run before CSRF/login code
     db.init_app(app)
+    _configure_sqlite(app)
     csrf.init_app(app)
     limiter.init_app(app)
     _add_missing_columns_for_existing_databases(app)
@@ -55,6 +59,7 @@ def create_app(config_object=None):
     with app.app_context():
         if app.config.get("AUTO_CREATE_TABLES", True):
             db.create_all()
+        db.engine.dispose()
 
     app.jinja_env.globals.update(
         course_type_info=course_type_info,
@@ -64,16 +69,36 @@ def create_app(config_object=None):
         jalali=to_jalali,
         jalali_datetime=to_jalali_datetime,
     )
+
     @app.context_processor
     def inject_site():
         import jdatetime
 
         return {"site": SITE, "jalali_year": jdatetime.date.today().year}
 
+    @app.get("/health")
+    def healthcheck():
+        return jsonify({"status": "ok"}), 200
+
     app.register_blueprint(student_bp)
     app.register_blueprint(admin_bp, url_prefix="/admin")
 
     return app
+
+
+def _configure_sqlite(app):
+    """Enable WAL mode and busy timeout for file-backed SQLite databases."""
+    uri = app.config.get("SQLALCHEMY_DATABASE_URI", "")
+    if not uri.startswith("sqlite:///") or uri in {"sqlite://", "sqlite:///:memory:"}:
+        return
+    with app.app_context():
+        @event.listens_for(db.engine, "connect")
+        def _set_sqlite_pragma(dbapi_connection, _connection_record):
+            cursor = dbapi_connection.cursor()
+            cursor.execute("PRAGMA journal_mode=WAL;")
+            cursor.execute("PRAGMA busy_timeout=5000;")
+            cursor.execute("PRAGMA foreign_keys=ON;")
+            cursor.close()
 
 
 _ADDITIVE_COLUMNS = {
@@ -82,12 +107,11 @@ _ADDITIVE_COLUMNS = {
     "sessions": {"kind": "VARCHAR(10)", "location": "VARCHAR(300)"},
     "exams": {"exam_type": "VARCHAR(20) DEFAULT 'پایان‌ترم'"},
     "charts": {"elective_units": "INTEGER"},
-    "charts": {"elective_units": "INTEGER"},
     "students": {
         "current_term": "INTEGER",
         "passed_units": "INTEGER",
         "chart_id": "INTEGER",
-        "is_guest": "BOOLEAN NOT NULL DEFAULT 0",
+        "is_guest": "BOOLEAN NOT NULL DEFAULT FALSE",
         "created_at": "DATETIME",
         "transcript_at": "DATETIME",
         "prereg_at": "DATETIME",
