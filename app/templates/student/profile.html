@@ -22,7 +22,6 @@
           <div class="d-flex flex-column flex-sm-row justify-content-between gap-3 mb-3">
             <div>
               <h2 class="h5 mb-1">دروس گذرانده</h2>
-              <p class="text-secondary mb-0">درس‌ها را با جستجو پیدا کنید یا همهٔ درس‌های یک گروه را یکجا انتخاب کنید. جمع واحدها در کادر کناری زنده نمایش داده می‌شود.</p>
             </div>
             <div class="w-100 w-sm-auto" style="max-width: 24rem">
               <label class="visually-hidden" for="course-search">جستجوی درس</label>
@@ -131,10 +130,10 @@
             {% endfor %}
             <li class="mb-2" data-type-row="اختیاری-مهارتی">
               <div class="d-flex justify-content-between align-items-center">
-                <span class="badge type-badge type-skill">اختیاری مهارتی</span>
+                <span class="badge type-badge type-skill">اختیاری مهارتی</span>         
                 <span><span class="side-count">0</span> واحد</span>
-              </div>
-              <div class="text-secondary">جزو ۱۴۰ واحد نیست؛ فقط روی معدل اثر دارد.</div>
+              </div>   
+              <div class="text-secondary">فقط روی معدل اثر دارد.</div>          
             </li>
           </ul>
           <div class="small text-secondary mb-3"><span id="side-courses">0</span> درس انتخاب شده</div>
@@ -144,14 +143,14 @@
       <div id="chart-desktop-slot">
         <section class="card border-0 mt-4" id="chart-card" aria-labelledby="chart-title">
           <div class="card-body p-4">
-            <h2 class="h5" id="chart-title">چارت درسی (ورودی)</h2>
+            <h2 class="h5" id="chart-title">چارت درسی</h2>
             {% if not charts %}
             <div class="alert alert-warning mb-0">هنوز هیچ چارتی توسط مدیر بارگذاری نشده است.</div>
             {% else %}
             {% if not chart %}<div class="alert alert-warning">چارت شما مشخص نیست؛ لطفاً ورودی خود را انتخاب کنید.</div>{% endif %}
             <div class="row g-2 align-items-end">
               <div class="col-12">
-                <label class="form-label" for="chart_id">انتخاب چارت (قابل تغییر)</label>
+                <!-- <label class="form-label" for="chart_id">انتخاب چارت</label> -->
                 <select class="form-select" id="chart_id" name="chart_id" form="chart-form" required>
                   {% if not chart %}<option value="" selected disabled>انتخاب کنید…</option>{% endif %}
                   {% for item in charts %}
@@ -166,10 +165,6 @@
                 {% endif %}
               </div>
             </div>
-            {% if auto_chart and chart and auto_chart.id == chart.id %}
-            <p class="small text-secondary mt-2 mb-0">این چارت از روی سه رقم اول کد دانشجویی تشخیص داده شد؛ در صورت نیاز می‌توانید چارت دیگری انتخاب کنید.</p>
-            {% endif %}
-            <p class="small text-secondary mt-2 mb-0">با تغییر چارت، انتخاب‌ها و پیش‌نویس‌های قبلی پاک می‌شود.</p>
             {% endif %}
           </div>
         </section>

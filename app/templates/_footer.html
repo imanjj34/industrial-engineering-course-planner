@@ -6,7 +6,8 @@
         {% if site.organization or site.department %}
         <div>{{ site.organization }}{% if site.organization and site.department %} · {% endif %}{{ site.department }}</div>
         {% endif %}
-        {% if site.tagline %}<p class="small mt-2 mb-0">{{ site.tagline }}</p>{% endif %}
+        {% if site.tagline %}<p class="small mb-0">{{ site.tagline }}</p>{% endif %}
+        {% if site.privacy %}<p class="small mt-2 mb-0">{{ site.privacy }}</p>{% endif %}
       </div>
       <div class="col-12 col-md-6">
         <ul class="list-unstyled small mb-2">
@@ -18,7 +19,7 @@
           {% if site.developer_email %}<li>ایمیل توسعه‌دهنده: <a href="mailto:{{ site.developer_email }}"><bdi>{{ site.developer_email }}</bdi></a></li>{% endif %}
           {% if site.developer_telegram %}<li>تلگرام: <a href="https://t.me/{{ site.developer_telegram|replace('@', '') }}" rel="noopener"><bdi>{{ site.developer_telegram }}</bdi></a></li>{% endif %}
         </ul>
-        {% if site.privacy %}<p class="small mb-0">{{ site.privacy }}</p>{% endif %}
+        
       </div>
     </div>
     <div class="small mt-3 pt-3 border-top">© {{ jalali_year }} · {{ site.title }} · نسخهٔ <bdi>{{ site.version }}</bdi></div>
