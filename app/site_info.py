@@ -8,7 +8,7 @@ SITE = {
     "organization": "دانشگاه یزد",
     "department": "گروه مهندسی صنایع، پردیس فنی و مهندسی",
     "tagline": "ابزار کمکی برنامه‌ریزی انتخاب واحد.",
-    "privacy": "اطلاعات وارد شده محفوظ است، نمره‌های هر درس، کد ملی و فایل PDF ذخیره نمی‌شود.",
+    "privacy": "اطلاعات وارد شده محفوظ است؛ نمره‌های هر درس و کد ملی ذخیره نمی‌شود.",
     "contact_label": "ارتباط با ما",
     "contact_email": "",          # e.g. "industrial@example.ac.ir"; empty = hidden
     "contact_url": "",            # e.g. "https://example.ac.ir/contact"; empty = hidden

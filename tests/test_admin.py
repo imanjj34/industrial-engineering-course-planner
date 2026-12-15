@@ -194,7 +194,7 @@ def test_generated_sample_workbook_uploads_successfully(admin_app, tmp_path):
         assert Offering.query.count() == 8
 
 
-# ---- charts per entry year, guest switch, Markdown help ----
+# ---- charts per entry year, guest switch ----
 
 def _upload(client, path, **fields):
     with path.open("rb") as source:
@@ -297,42 +297,12 @@ def test_guest_mode_switch_in_the_admin_panel(admin_app):
 
 def test_admin_pages_require_login(admin_app):
     client = admin_app.test_client()
-    for url in ("/admin/settings", "/admin/help"):
+    for url in ("/admin/settings", "/admin/stats", "/admin/sample.xlsx"):
         assert client.get(url).status_code == 302
 
 
-def test_help_markdown_is_edited_in_admin_and_shown_to_students_without_raw_html(admin_app):
-    client = admin_app.test_client()
-    login(client)
-    default_page = admin_app.test_client().get("/help")
-    assert default_page.status_code == 200 and "راهنمای دریافت اطلاعات از گلستان".encode() in default_page.data
-
-    text = "# عنوان من\n\n1. مرحلهٔ **اول**\n\n<script>alert(1)</script>\n\n![شکل](/static/help/a.png)\n"
-    client.post("/admin/help", data={"csrf_token": csrf_token(client, "/admin/help"),
-                                      "markdown": text, "action": "save"})
-    page = admin_app.test_client().get("/help").get_data(as_text=True)
-    assert "<h1>عنوان من</h1>" in page and "<strong>اول</strong>" in page
-    assert "<script>alert(1)</script>" not in page and "&lt;script&gt;" in page
-    assert '<img src="/static/help/a.png"' in page
 
 
-def test_help_markdown_can_be_uploaded_previewed_and_reset(admin_app):
-    client = admin_app.test_client()
-    login(client)
-    token = csrf_token(client, "/admin/help")
-    client.post("/admin/help", data={"csrf_token": token, "action": "save",
-                                      "markdown_file": (BytesIO("# از فایل".encode("utf-8")), "g.md")},
-                content_type="multipart/form-data")
-    assert "<h1>از فایل</h1>" in admin_app.test_client().get("/help").get_data(as_text=True)
-    preview = client.post("/admin/help", data={"csrf_token": token, "action": "preview", "markdown": "## فقط پیش‌نمایش"})
-    assert "<h2>فقط پیش‌نمایش</h2>" in preview.get_data(as_text=True)
-    assert "فقط پیش‌نمایش" not in admin_app.test_client().get("/help").get_data(as_text=True)
-    wrong = client.post("/admin/help", data={"csrf_token": token, "action": "save",
-                                              "markdown_file": (BytesIO(b"x"), "g.exe")},
-                        content_type="multipart/form-data")
-    assert "فقط فایل".encode() in wrong.data
-    client.post("/admin/help", data={"csrf_token": token, "action": "reset"})
-    assert "از فایل" not in admin_app.test_client().get("/help").get_data(as_text=True)
 
 
 def test_autosave_interval_is_an_admin_setting_with_limits(admin_app):

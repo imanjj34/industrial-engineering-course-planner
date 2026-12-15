@@ -7,7 +7,6 @@ from ..models import Chart, Setting
 
 _PREFIX = re.compile(r"^[0-9]{3}$")
 GUEST_MODE_KEY = "guest_mode"
-HELP_KEY = "golestan_help_md"
 
 
 def get_or_create_default_chart():

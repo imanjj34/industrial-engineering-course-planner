@@ -12,16 +12,6 @@
       {% if session.get('guest') %}ورود مهمان{% else %}کد دانشجویی: {{ session.get('student_code') }}{% endif %}
     </p>
 
-    {% if student.transcript_at %}
-    <p class="small text-secondary">آخرین به‌روزرسانی از کارنامه گلستان: <bdi>{{ jalali_datetime(student.transcript_at) }}</bdi>
-      (<a href="{{ url_for('student.data_entry') }}">ورود اطلاعات</a>)</p>
-    {% else %}
-    <div class="note-box small mb-3" role="note">
-      می‌خواهید اطلاعات را از PDF گلستان وارد کنید؟ به صفحهٔ
-      <a href="{{ url_for('student.data_entry') }}">ورود اطلاعات</a> بروید
-      (<a href="{{ url_for('student.help_page') }}">راهنمای دریافت از گلستان</a>).
-    </div>
-    {% endif %}
     {{ types.legend() }}
 
     <form method="post" id="profile-form" action="{{ url_for('student.save_profile') }}">
@@ -100,12 +90,6 @@
         <div class="card-body p-4">
           <h2 class="h5 mb-3">اطلاعات تحصیلی</h2>
           <div class="row g-3 align-items-end">
-            <div class="col-12 col-sm-6 col-md-4">
-              <label class="form-label" for="previous_gpa">معدل ترم قبل</label>
-              <input class="form-control" id="previous_gpa" name="previous_gpa" type="number"
-                     min="0" max="20" step="0.01" inputmode="decimal"
-                     value="{{ student.previous_gpa if student.previous_gpa is not none else '' }}" required>
-            </div>
             <div class="col-12 col-sm-6 col-md-3">
               <label class="form-label" for="current_term">ترم کنونی</label>
               <input class="form-control" id="current_term" name="current_term" type="number"
@@ -113,7 +97,7 @@
                      value="{{ student.current_term if student.current_term is not none else '' }}">
             </div>
             <div class="col-12 col-md">
-              <p class="form-text mb-2">معدل باید بین ۰ تا ۲۰ و ترم کنونی بین ۲ تا ۸ باشد. معدل ترم قبل سقف واحد را تعیین می‌کند؛ ترم و درس‌های گذرانده‌شده در بررسی شرایط اخذ اثر دارند.</p>
+              <p class="form-text mb-2">ترم کنونی باید بین ۲ تا ۸ باشد. ترم و درس‌های گذرانده‌شده در بررسی شرایط اخذ اثر دارند.</p>
             </div>
           </div>
         </div>

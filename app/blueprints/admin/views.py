@@ -23,8 +23,6 @@ from ...models import (
     Course,
     Offering,
     PassedCourse,
-    PreRegistered,
-    PreRegisteredCourse,
     Student,
 )
 from ...services.charts import (
@@ -32,18 +30,11 @@ from ...services.charts import (
     AUTOSAVE_MAX,
     AUTOSAVE_MIN,
     GUEST_MODE_KEY,
-    HELP_KEY,
     get_setting,
     autosave_seconds,
     guest_mode_enabled,
     normalize_prefix,
     set_setting,
-)
-from ...services.help import (
-    MAX_HELP_BYTES,
-    current_help_markdown,
-    default_help_markdown,
-    render_markdown,
 )
 from ...services.excel_import import ExcelImportError, import_courses_workbook
 from . import admin_bp
@@ -199,9 +190,6 @@ def delete_chart(chart_id):
             db.session.query(model).filter(model.offering_id.in_(offering_ids)).delete(
                 synchronize_session=False
             )
-        db.session.query(PreRegistered).filter(
-            PreRegistered.offering_id.in_(offering_ids)
-        ).delete(synchronize_session=False)
     for model in (Offering, Dependency, CourseCondition, CourseEquivalent,
                   CourseAlternative, Course):
         db.session.query(model).filter_by(chart_id=chart_id).delete(
@@ -237,45 +225,6 @@ def settings():
         autosave_min=AUTOSAVE_MIN,
         autosave_max=AUTOSAVE_MAX,
     )
-
-
-@admin_bp.route("/help", methods=("GET", "POST"))
-@admin_required
-def help_editor():
-    text = current_help_markdown()
-    if request.method == "POST":
-        action = request.form.get("action", "save")
-        if action == "reset":
-            set_setting(HELP_KEY, "")
-            flash("متن راهنما به نسخهٔ پیش‌فرض برگشت.", "success")
-            return redirect(url_for("admin.help_editor"))
-        upload_file = request.files.get("markdown_file")
-        if upload_file is not None and upload_file.filename:
-            if Path(upload_file.filename).suffix.casefold() not in {".md", ".markdown", ".txt"}:
-                flash("فقط فایل ‎.md پذیرفته می‌شود.", "danger")
-                return render_template("admin/help.html", text=text, preview=render_markdown(text))
-            raw = upload_file.stream.read(MAX_HELP_BYTES + 1)
-            try:
-                text = raw.decode("utf-8-sig")
-            except UnicodeDecodeError:
-                flash("فایل باید با رمزگذاری UTF-8 ذخیره شده باشد.", "danger")
-                return render_template("admin/help.html", text=current_help_markdown(),
-                                       preview=render_markdown(current_help_markdown()))
-            if len(raw) > MAX_HELP_BYTES:
-                flash("حجم فایل راهنما نباید از ۲۰۰ کیلوبایت بیشتر باشد.", "danger")
-                return render_template("admin/help.html", text=current_help_markdown(),
-                                       preview=render_markdown(current_help_markdown()))
-        else:
-            text = request.form.get("markdown", "")
-            if len(text.encode("utf-8")) > MAX_HELP_BYTES:
-                flash("حجم متن راهنما نباید از ۲۰۰ کیلوبایت بیشتر باشد.", "danger")
-                return render_template("admin/help.html", text=text, preview=render_markdown(text))
-        if action == "preview":
-            return render_template("admin/help.html", text=text, preview=render_markdown(text))
-        set_setting(HELP_KEY, text)
-        flash("متن راهنما ذخیره شد.", "success")
-        return redirect(url_for("admin.help_editor"))
-    return render_template("admin/help.html", text=text, preview=render_markdown(text))
 
 
 @admin_bp.get("/sample.xlsx")
@@ -318,29 +267,13 @@ def stats():
         .group_by(PassedCourse.student_code)
         .all()
     )
-    prereg_counts = dict(
-        db.session.query(PreRegistered.student_code, func.count())
-        .filter(PreRegistered.student_code.in_(student_codes))
-        .group_by(PreRegistered.student_code)
-        .all()
-    )
-    prereg_course_counts = dict(
-        db.session.query(PreRegisteredCourse.student_code, func.count())
-        .filter(PreRegisteredCourse.student_code.in_(student_codes))
-        .group_by(PreRegisteredCourse.student_code)
-        .all()
-    )
 
     student_rows = []
     for student, chart_title in student_records:
         last_data_update = max(
             (
                 timestamp
-                for timestamp in (
-                    student.transcript_at,
-                    student.prereg_at,
-                    student.profile_at,
-                )
+                for timestamp in (student.profile_at,)
                 if timestamp is not None
             ),
             default=None,
@@ -350,10 +283,6 @@ def stats():
                 "student": student,
                 "chart_title": chart_title,
                 "passed_count": passed_counts.get(student.student_code, 0),
-                "prereg_count": (
-                    prereg_counts.get(student.student_code, 0)
-                    + prereg_course_counts.get(student.student_code, 0)
-                ),
                 "last_data_update": last_data_update,
             }
         )

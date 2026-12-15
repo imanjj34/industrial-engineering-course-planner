@@ -17,7 +17,6 @@ from ..models import (
     Dependency,
     Exam,
     Offering,
-    PreRegistered,
     Session,
 )
 
@@ -172,9 +171,6 @@ def import_courses_workbook(source, chart_id=None):
                 db.session.query(model).filter(
                     model.offering_id.in_(old_offering_ids)
                 ).delete(synchronize_session=False)
-            db.session.query(PreRegistered).filter(
-                PreRegistered.offering_id.in_(old_offering_ids)
-            ).delete(synchronize_session=False)
         for model in (Offering, Dependency, CourseCondition, CourseEquivalent,
                       CourseAlternative, Course):
             db.session.query(model).filter_by(chart_id=chart_id).delete(

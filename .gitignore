@@ -5,10 +5,6 @@ instance/
 .env*
 !.env.example
 
-# real Golestan files contain personal data
-download*.pdf
-samples/*.pdf
-samples/private/
 *.db
 .venv/
 .github

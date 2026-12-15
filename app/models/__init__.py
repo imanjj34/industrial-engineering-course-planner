@@ -22,7 +22,7 @@ class Chart(db.Model):
 
 
 class Setting(db.Model):
-    """Small key/value store for admin switches and texts (guest mode, help)."""
+    """Small key/value store for admin switches and texts (guest mode, autosave delay)."""
 
     __tablename__ = "settings"
 
@@ -111,15 +111,12 @@ class Student(db.Model):
     __tablename__ = "students"
 
     student_code = db.Column(db.String(30), primary_key=True)
-    previous_gpa = db.Column(db.Float, nullable=True)
     current_term = db.Column(db.Integer, nullable=True)
     passed_units = db.Column(db.Integer, nullable=True)
     chart_id = db.Column(db.Integer, nullable=True)
     is_guest = db.Column(db.Boolean, nullable=False, default=False)
     created_at = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
-    # when each kind of information was last entered (UTC), to avoid re-entering it
-    transcript_at = db.Column(db.DateTime, nullable=True)
-    prereg_at = db.Column(db.DateTime, nullable=True)
+    # when the student last saved the profile page (UTC)
     profile_at = db.Column(db.DateTime, nullable=True)
     last_seen_at = db.Column(db.DateTime, nullable=True)
 
@@ -130,28 +127,8 @@ class PassedCourse(db.Model):
     student_code = db.Column(
         db.String(30), db.ForeignKey("students.student_code"), primary_key=True
     )
-    # No foreign key: transcripts keep old course codes that only count
+    # No foreign key: older rows may hold course codes that only count
     # through the equivalents sheet.
-    course_code = db.Column(db.String(7), primary_key=True)
-
-
-class PreRegistered(db.Model):
-    __tablename__ = "pre_registered"
-
-    student_code = db.Column(
-        db.String(30), db.ForeignKey("students.student_code"), primary_key=True
-    )
-    offering_id = db.Column(
-        db.Integer, db.ForeignKey("offerings.id"), primary_key=True
-    )
-
-
-class PreRegisteredCourse(db.Model):
-    __tablename__ = "pre_registered_courses"
-
-    student_code = db.Column(
-        db.String(30), db.ForeignKey("students.student_code"), primary_key=True
-    )
     course_code = db.Column(db.String(7), primary_key=True)
 
 
@@ -210,13 +187,3 @@ class CourseAlternative(db.Model):
     group_name = db.Column(db.String(200), nullable=False)
     course_code = db.Column(db.String(7), nullable=False)
 
-
-class SelectedCourse(db.Model):
-    """Courses the student picked and saved on the "available courses" page."""
-
-    __tablename__ = "selected_courses"
-
-    student_code = db.Column(
-        db.String(30), db.ForeignKey("students.student_code"), primary_key=True
-    )
-    course_code = db.Column(db.String(7), primary_key=True)

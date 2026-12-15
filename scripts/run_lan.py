@@ -1,6 +1,6 @@
 """Run the app so other devices on the same network can open it, over HTTPS.
 
-The admin password and uploaded transcripts must not travel over plain HTTP on
+The admin password must not travel over plain HTTP on
 a shared network, so this script serves HTTPS only, with a self-signed
 certificate made for this machine's addresses. Browsers show a one-time
 warning for a self-signed certificate; that is expected on a LAN.
@@ -8,8 +8,8 @@ warning for a self-signed certificate; that is expected on a LAN.
     pip install -r requirements-lan.txt
     python scripts/run_lan.py            # https://<this-pc-ip>:8443
 
-This is for testing and small LAN use. For the internet use Gunicorn + Nginx
-(deploy/nginx) with a real certificate.
+This is for local testing and small LAN use only. Production runs on Railway
+(Gunicorn behind Railway's HTTPS).
 """
 
 import datetime

@@ -11,11 +11,8 @@
       {% if session.get('student_code') %}
       <div class="nav-links" id="nav-links">
         <a href="{{ url_for('student.home') }}">صفحه اصلی</a>
-        <a href="{{ url_for('student.data_entry') }}">ورود اطلاعات</a>
         <a href="{{ url_for('student.profile') }}">اطلاعات تحصیلی</a>
-        <a href="{{ url_for('student.courses') }}">دروس قابل اخذ</a>
         <a href="{{ url_for('student.planner') }}">برنامه‌ریز</a>
-        <a href="{{ url_for('student.help_page') }}">راهنما</a>
         <form method="post" action="{{ url_for('student.logout') }}" class="ms-lg-2">
           <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
           <button class="btn btn-outline-secondary btn-sm" type="submit">خروج</button>

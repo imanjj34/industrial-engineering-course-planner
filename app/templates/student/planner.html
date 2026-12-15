@@ -3,14 +3,13 @@
 {% block title %}برنامه‌ریز انتخاب واحد{% endblock %}
 {% block main_class %}container-fluid px-lg-4{% endblock %}
 {% block content %}
-{% macro course_card(course_code, course_offerings, is_priority) %}
+{% macro course_card(course_code, course_offerings) %}
 {% set course = course_offerings[0] %}
 {% set info = course_type_info(course.course_type) %}
 {% set chosen = (course_offerings|selectattr("id", "in", selected_ids)|list)|first %}
-<div class="col-12 col-md-6 col-xl-12 col-xxl-6 planner-course-col" data-priority="{{ 1 if is_priority else 0 }}" data-course="{{ course_code }}">
+<div class="col-12 col-md-6 col-xl-12 col-xxl-6 planner-course-col" data-course="{{ course_code }}">
   <section class="border rounded-3 p-3 h-100 planner-course type-card type-{{ info.css }}">
-    <h3 class="h6 mb-1">{{ course.course_name }} {{ types.badge(course.course_type) }}
-      {% if is_priority %}<span class="badge text-bg-primary">انتخاب‌شده</span>{% endif %}</h3>
+    <h3 class="h6 mb-1">{{ course.course_name }} {{ types.badge(course.course_type) }}</h3>
     <div class="small text-secondary mb-2">{{ course.course_code }} · {{ course.total_units }} واحد
       {% if course.term_number %}· ترم پیشنهادی {{ course.term_number }}{% endif %}</div>
 
@@ -128,11 +127,11 @@
               </label>
               <div class="small text-secondary" id="hidden-count" aria-live="polite"></div>
             </div>
-            {% if priority_items or unoffered %}
+            {% if unavailable %}
             <div class="col-12">
               <label class="form-check">
-                <input class="form-check-input" type="checkbox" id="only-priority">
-                <span class="form-check-label">فقط درس‌های ذخیره‌شده</span>
+                <input class="form-check-input" type="checkbox" id="show-unavailable">
+                <span class="form-check-label">نمایش دروس غیرقابل اخذ (در انتهای فهرست، با دلیل)</span>
               </label>
             </div>
             {% endif %}
@@ -142,16 +141,22 @@
           </div>
 
           {% if offerings_by_course or unoffered %}
-          {% if priority_items or unoffered %}
-          <h3 class="h6 text-secondary">درس‌های ذخیره‌شدهٔ شما (اولویت نمایش)</h3>
+          {% for term_number, items in term_groups.items() %}
+          <h3 class="h6 text-secondary">
+            {% if term_number is none %}بدون ترم پیشنهادی{% else %}ترم پیشنهادی {{ term_number }}{% endif %}
+          </h3>
           <div class="row g-3 mb-4">
-            {% for course_code, course_offerings in priority_items %}{{ course_card(course_code, course_offerings, true) }}{% endfor %}
+            {% for course_code, course_offerings in items %}{{ course_card(course_code, course_offerings) }}{% endfor %}
+          </div>
+          {% endfor %}
+          {% if unoffered %}
+          <h3 class="h6 text-secondary">قابل اخذ، بدون گروه در این ترم</h3>
+          <div class="row g-3 mb-4">
             {% for course in unoffered %}
             {% set info = course_type_info(course.course_type) %}
-            <div class="col-12 col-md-6 col-xl-12 col-xxl-6 planner-course-col" data-priority="1" data-course="{{ course.code }}">
-              <section class="border rounded-3 p-3 h-100 planner-course type-card type-{{ info.css }} unoffered">
-                <h3 class="h6 mb-1">{{ course.name }} {{ types.badge(course.course_type) }}
-                  <span class="badge text-bg-primary">انتخاب‌شده</span></h3>
+            <div class="col-12 col-md-6 col-xl-12 col-xxl-6">
+              <section class="border rounded-3 p-3 h-100 type-card type-{{ info.css }} unoffered">
+                <h3 class="h6 mb-1">{{ course.name }} {{ types.badge(course.course_type) }}</h3>
                 <div class="small text-secondary mb-2">{{ course.code }} · {{ course.total_units }} واحد{% if course.term_number %} · ترم پیشنهادی {{ course.term_number }}{% endif %}</div>
                 <div class="note-box small">هیچ گروه درسی برای این درس در این ترم در نظر گرفته نشده است.</div>
               </section>
@@ -159,16 +164,26 @@
             {% endfor %}
           </div>
           {% endif %}
-          {% for term_number, items in other_groups.items() %}
-          <h3 class="h6 text-secondary other-courses-heading">
-            {% if priority_items or unoffered %}سایر دروس · {% endif %}{% if term_number is none %}بدون ترم پیشنهادی{% else %}ترم پیشنهادی {{ term_number }}{% endif %}
-          </h3>
-          <div class="row g-3 mb-4">
-            {% for course_code, course_offerings in items %}{{ course_card(course_code, course_offerings, false) }}{% endfor %}
-          </div>
-          {% endfor %}
           {% else %}
           <p class="text-secondary mb-0">برای درس‌های قابل اخذ گروهی تعریف نشده است.</p>
+          {% endif %}
+
+          {% if unavailable %}
+          <div id="unavailable-section" class="d-none">
+            <h3 class="h6 text-secondary">دروس غیرقابل اخذ</h3>
+            <div class="row g-3 mb-2">
+              {% for course, reason in unavailable %}
+              {% set info = course_type_info(course.course_type) %}
+              <div class="col-12 col-md-6 col-xl-12 col-xxl-6">
+                <section class="border rounded-3 p-3 h-100 type-card type-{{ info.css }} unavailable-course">
+                  <h3 class="h6 mb-1">{{ course.name }} {{ types.badge(course.course_type) }}</h3>
+                  <div class="small text-secondary mb-2">{{ course.code }} · {{ course.total_units }} واحد{% if course.term_number %} · ترم پیشنهادی {{ course.term_number }}{% endif %}</div>
+                  <div class="small text-warning-emphasis">{{ reason }}</div>
+                </section>
+              </div>
+              {% endfor %}
+            </div>
+          </div>
           {% endif %}
         </div>
       </section>

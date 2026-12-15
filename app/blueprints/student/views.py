@@ -1,10 +1,9 @@
-import math
 import secrets
+import unicodedata
 from datetime import datetime, timedelta, timezone
 import re
 from urllib.parse import urlparse
 from functools import wraps
-from pathlib import Path
 
 import jdatetime
 from flask import (
@@ -29,16 +28,7 @@ from ...models import (
     DraftPlan,
     Offering,
     PassedCourse,
-    PreRegistered,
-    PreRegisteredCourse,
-    SelectedCourse,
     Student,
-)
-from ...services.golestan_parser import (
-    GolestanParseError,
-    normalize_text,
-    parse_preregistration_pdf,
-    parse_transcript_pdf,
 )
 from ...services.charts import (
     autosave_seconds,
@@ -47,7 +37,6 @@ from ...services.charts import (
     guest_mode_enabled,
     student_chart,
 )
-from ...services.help import current_help_markdown, render_markdown
 from ...services.course_types import TYPE_ORDER, course_type_info
 from ...services.progress import degree_progress
 from ...services.rules import (
@@ -55,7 +44,7 @@ from ...services.rules import (
     alternative_warnings,
     available_courses,
     expand_passed,
-    max_units,
+    MAX_UNITS,
     resolve_selection,
     total_units,
 )
@@ -159,23 +148,12 @@ def guest_login():
     return redirect(url_for("student.profile"))
 
 
-@student_bp.get("/help")
-def help_page():
-    return render_template(
-        "student/help.html", content=render_markdown(current_help_markdown())
-    )
-
-
 @student_bp.get("/home")
 @student_required
 def home():
     student = db.session.get(Student, session["student_code"])
     student_code = student.student_code
     passed_count = PassedCourse.query.filter_by(student_code=student_code).count()
-    prereg_count = (
-        PreRegistered.query.filter_by(student_code=student_code).count()
-        + PreRegisteredCourse.query.filter_by(student_code=student_code).count()
-    )
     context = _student_rule_context(student)
     chart_id = context["chart_id"]
     chart = student_chart(student)
@@ -185,14 +163,6 @@ def home():
         context["passed"],
         context["alternatives"],
         _elective_units(chart),
-    )
-    matched_units = sum(
-        course.total_units for course in all_courses if course.code in context["passed"]
-    )
-    outside_catalog = (
-        max(0, student.passed_units - matched_units)
-        if student.passed_units is not None
-        else 0
     )
     remaining_rows = [
         {
@@ -218,82 +188,12 @@ def home():
         remaining_units=sum(row["units"] for row in remaining_rows),
         student=student,
         passed_count=passed_count,
-        prereg_count=prereg_count,
         passed_units=context["passed_units"],
-        unit_limit=max_units(student.previous_gpa),
         has_catalog=bool(all_courses),
         chart=student_chart(student),
         progress=progress,
-        outside_catalog_units=outside_catalog,
         skill_units=progress["skill_passed_units"],
     )
-
-
-@student_bp.get("/data")
-@student_required
-def data_entry():
-    return render_template(
-        "student/data_entry.html",
-        import_previews={},
-        import_errors=[],
-        **_entered_data_summary(),
-    )
-
-
-@student_bp.post("/data/transcript/delete")
-@student_required
-def delete_transcript_data():
-    student_code = session["student_code"]
-    student = db.session.get(Student, student_code)
-    PassedCourse.query.filter_by(student_code=student_code).delete(
-        synchronize_session=False
-    )
-    student.previous_gpa = None
-    student.current_term = None
-    student.passed_units = None
-    student.transcript_at = None
-    student.profile_at = None
-    db.session.commit()
-    flash("اطلاعات کارنامه و ورود دستی حذف شد.", "success")
-    return redirect(url_for("student.data_entry"))
-
-
-@student_bp.post("/data/preregistration/delete")
-@student_required
-def delete_preregistration_data():
-    student_code = session["student_code"]
-    for model in (PreRegistered, PreRegisteredCourse):
-        model.query.filter_by(student_code=student_code).delete(
-            synchronize_session=False
-        )
-    student = db.session.get(Student, student_code)
-    student.prereg_at = None
-    db.session.commit()
-    flash("اطلاعات ثبت‌نام مقدماتی حذف شد.", "success")
-    return redirect(url_for("student.data_entry"))
-
-
-def _entered_data_summary():
-    """What the student has already entered, shown to avoid entering it twice."""
-    student = db.session.get(Student, session["student_code"])
-    code = student.student_code
-    chart = student_chart(student)
-    context = _student_rule_context(student)
-    courses = Course.query.filter_by(chart_id=context["chart_id"]).all()
-    progress = degree_progress(
-        courses, context["passed"], context["alternatives"], _elective_units(chart)
-    )
-    return {
-        "progress": progress,
-        "passed_units": context["passed_units"],
-        "student": student,
-        "passed_count": PassedCourse.query.filter_by(student_code=code).count(),
-        "prereg_count": (
-            PreRegistered.query.filter_by(student_code=code).count()
-            + PreRegisteredCourse.query.filter_by(student_code=code).count()
-        ),
-        "last_finished_term": (student.current_term - 1) if student.current_term else None,
-    }
 
 
 @student_bp.get("/profile")
@@ -349,305 +249,6 @@ def _render_profile():
     )
 
 
-@student_bp.post("/profile/import")
-@student_required
-def preview_profile_import():
-    student = db.session.get(Student, session["student_code"])
-    uploads = [
-        ("transcript", request.files.get("transcript_pdf")),
-        ("preregistration", request.files.get("preregistration_pdf")),
-    ]
-    legacy_source = request.form.get("source")
-    legacy_pdf = request.files.get("pdf")
-    if not any(upload and upload.filename for _, upload in uploads):
-        if (
-            legacy_source in {"transcript", "preregistration"}
-            and legacy_pdf
-            and legacy_pdf.filename
-        ):
-            uploads = [(legacy_source, legacy_pdf)]
-        else:
-            flash("حداقل یکی از فایل‌های PDF را انتخاب کنید.", "danger")
-            return redirect(url_for("student.data_entry"))
-
-    previews = {}
-    errors = []
-    for source, uploaded_pdf in uploads:
-        if uploaded_pdf is None or not uploaded_pdf.filename:
-            continue
-        label = "کارنامه دانشجو" if source == "transcript" else "نتیجه ثبت‌نام مقدماتی"
-        if Path(uploaded_pdf.filename).suffix.casefold() != ".pdf":
-            errors.append(
-                {"source": source, "label": label, "message": "فقط فایل PDF پذیرفته می‌شود."}
-            )
-            continue
-
-        try:
-            parsed = (
-                parse_transcript_pdf(uploaded_pdf.stream.read())
-                if source == "transcript"
-                else parse_preregistration_pdf(uploaded_pdf.stream.read())
-            )
-        except GolestanParseError as error:
-            errors.append({"source": source, "label": label, "message": str(error)})
-            continue
-
-        if source == "transcript" and parsed.student_code != session["student_code"]:
-            errors.append(
-                {
-                    "source": source,
-                    "label": label,
-                    "message": "کد دانشجویی کارنامه با حساب واردشده مطابقت ندارد.",
-                }
-            )
-            continue
-
-        previews[source] = {
-            "source": source,
-            "course_codes": parsed.course_codes,
-            "gpa": parsed.gpa,
-            "units": parsed.units,
-            "reported_units": parsed.reported_units,
-            "warnings": parsed.warnings,
-            "completed_terms": parsed.completed_terms,
-            "current_term": parsed.completed_terms + 1 if parsed.completed_terms else None,
-            "unknown_codes": _unknown_codes(parsed.course_codes, _chart_id(student)),
-            "course_names": _preview_course_names(parsed.course_codes, _chart_id(student)),
-        }
-
-    return render_template(
-        "student/data_entry.html",
-        import_previews=previews,
-        import_errors=errors,
-        **_entered_data_summary(),
-    )
-
-
-@student_bp.post("/profile/import/confirm")
-@student_required
-def confirm_profile_import():
-    sources = request.form.getlist("source")
-    if not sources:
-        legacy_source = request.form.get("source")
-        sources = [legacy_source] if legacy_source else []
-    if (
-        not sources
-        or len(set(sources)) != len(sources)
-        or any(source not in {"transcript", "preregistration"} for source in sources)
-    ):
-        flash("نوع فایل برای ذخیره معتبر نیست.", "danger")
-        return redirect(url_for("student.data_entry"))
-
-    student_code = session["student_code"]
-    student = db.session.get(Student, student_code)
-    chart_id = _chart_id(student)
-    validated = {}
-    for source in sources:
-        submitted_codes = request.form.getlist(f"{source}_course_codes")
-        if not submitted_codes:
-            submitted_codes = request.form.getlist("course_codes")
-        course_codes = {
-            normalize_text(value).strip()
-            for value in submitted_codes
-            if normalize_text(value).strip()
-        }
-        if not course_codes or any(
-            re.fullmatch(r"[0-9]{7}", code) is None for code in course_codes
-        ):
-            flash("کدهای درس باید هفت‌رقمی باشند.", "danger")
-            return redirect(url_for("student.data_entry"))
-
-        if source == "transcript":
-            gpa = _parse_gpa(request.form.get("previous_gpa", ""))
-            if gpa is None or not 0 <= gpa <= 20:
-                flash("معدل ترم قبل باید عددی بین ۰ تا ۲۰ باشد.", "danger")
-                return redirect(url_for("student.data_entry"))
-            raw_current_term = normalize_text(request.form.get("current_term", "")).strip()
-            if "current_term" in request.form:
-                current_term = _parse_small_int(raw_current_term) if raw_current_term else None
-                if raw_current_term and (
-                    current_term is None or not 2 <= current_term <= 8
-                ):
-                    flash("ترم کنونی باید عدد صحیحی بین ۲ تا ۸ باشد.", "danger")
-                    return redirect(url_for("student.data_entry"))
-            else:
-                completed_terms = _parse_small_int(request.form.get("completed_terms"))
-                current_term = completed_terms + 1 if completed_terms else None
-            validated[source] = {
-                "course_codes": course_codes,
-                "gpa": gpa,
-                "current_term": current_term,
-                "passed_units": _parse_small_int(request.form.get("passed_units")),
-            }
-        else:
-            known_codes = {
-                code
-                for (code,) in db.session.query(Course.code).filter(
-                    Course.chart_id == chart_id,
-                    Course.code.in_(course_codes),
-                )
-            }
-            if known_codes != course_codes:
-                flash("یک یا چند کد درس در فهرست دروس پیدا نشد.", "danger")
-                return redirect(url_for("student.data_entry"))
-            validated[source] = {"course_codes": course_codes}
-
-    for source, data in validated.items():
-        course_codes = data["course_codes"]
-        if source == "transcript":
-            student.previous_gpa = data["gpa"]
-            student.transcript_at = datetime.utcnow()
-            student.current_term = data["current_term"]
-            student.passed_units = data["passed_units"]
-            PassedCourse.query.filter_by(student_code=student_code).delete(
-                synchronize_session=False
-            )
-            db.session.add_all(
-                PassedCourse(student_code=student_code, course_code=code)
-                for code in sorted(course_codes)
-            )
-            flash("کد درس‌های گذرانده و معدل ذخیره شد.", "success")
-        else:
-            student.prereg_at = datetime.utcnow()
-            PreRegisteredCourse.query.filter_by(student_code=student_code).delete(
-                synchronize_session=False
-            )
-            db.session.add_all(
-                PreRegisteredCourse(student_code=student_code, course_code=code)
-                for code in sorted(course_codes)
-            )
-            flash("کد درس‌های پیش‌ثبت‌نامی ذخیره شد.", "success")
-
-    db.session.commit()
-    if "transcript" in validated:
-        _flash_next("مرحلهٔ بعد: بررسی اطلاعات تحصیلی", "student.profile")
-    else:
-        _flash_next("مرحلهٔ بعد: دروس قابل اخذ", "student.courses")
-    return redirect(url_for("student.data_entry"))
-
-
-@student_bp.route("/courses", methods=("GET", "POST"))
-@student_required
-def courses():
-    student_code = session["student_code"]
-    student = db.session.get(Student, student_code)
-    if _chart_id(student) is None:
-        return _redirect_to_choose_chart()
-    chart = student_chart(student)
-    all_courses = Course.query.filter_by(chart_id=_chart_id(student)).order_by(
-        Course.term_number.is_(None), Course.term_number, Course.name
-    ).all()
-    dependencies = Dependency.query.filter_by(chart_id=_chart_id(student)).all()
-    context = _student_rule_context(student)
-    passed_codes = context["passed"]
-    preregistered_codes = {
-        course_code
-        for (course_code,) in db.session.query(Offering.course_code)
-        .join(PreRegistered, PreRegistered.offering_id == Offering.id)
-        .filter(PreRegistered.student_code == student_code)
-    }
-    preregistered_codes.update(
-        row.course_code
-        for row in PreRegisteredCourse.query.filter_by(student_code=student_code)
-    )
-    availability = available_courses(
-        all_courses,
-        dependencies,
-        passed_codes,
-        preregistered_codes,
-        conditions=context["conditions"],
-        passed_units=context["passed_units"],
-        current_term=context["current_term"],
-        alternatives=context["alternatives"],
-    )
-    unit_limit = max_units(student.previous_gpa)
-    selected_courses = []
-    selection_messages = []
-    invalid_selection = False
-    eligible_codes = {course.code for course in availability.courses}
-    courses_by_code = {course.code: course for course in all_courses}
-    names = {course.code: course.name for course in all_courses}
-
-    if request.method == "POST":
-        selected_codes = request.form.getlist("course_codes")
-        if not set(selected_codes) <= eligible_codes:
-            invalid_selection = True
-        else:
-            selected = [courses_by_code[code] for code in selected_codes]
-            selected_courses, selection_messages = resolve_selection(
-                selected, dependencies, context["satisfied"], names
-            )
-            SelectedCourse.query.filter_by(student_code=student_code).delete(
-                synchronize_session=False
-            )
-            db.session.add_all(
-                SelectedCourse(student_code=student_code, course_code=course.code)
-                for course in selected_courses
-            )
-            db.session.commit()
-            for message in selection_messages:
-                flash(message, "warning")
-            flash("انتخاب شما ذخیره شد و در برنامه‌ریز در اولویت نمایش است.", "success")
-            _flash_next("مرحلهٔ بعد: برنامه‌ریز", "student.planner")
-    else:
-        saved_codes = {
-            row.course_code
-            for row in SelectedCourse.query.filter_by(student_code=student_code)
-        }
-        selected_courses, _messages = resolve_selection(
-            [c for c in availability.courses if c.code in saved_codes],
-            dependencies,
-            context["satisfied"],
-        )
-
-    selected_units = total_units(selected_courses)
-    prereg_courses = [
-        course for course in availability.courses if course.code in availability.preregistered
-    ]
-    term_groups = {}
-    for course in availability.courses:
-        if course.code not in availability.preregistered:
-            term_groups.setdefault(course.term_number, []).append(course)
-    coreq_map = {}
-    for dependency in dependencies:
-        if (
-            dependency.type == "coreq"
-            and dependency.course_code in eligible_codes
-            and dependency.related_code in eligible_codes
-        ):
-            coreq_map.setdefault(dependency.course_code, []).append(
-                dependency.related_code
-            )
-    degree = degree_progress(
-        all_courses,
-        context["passed"],
-        context["alternatives"],
-        _elective_units(chart),
-    )
-    return render_template(
-        "student/courses.html",
-        availability=availability,
-        selected_courses=selected_courses,
-        selected_codes={course.code for course in selected_courses},
-        selection_messages=[] if request.method == "POST" else selection_messages,
-        selected_units=selected_units,
-        unit_limit=unit_limit,
-        over_unit_limit=selected_units > unit_limit,
-        invalid_selection=invalid_selection,
-        prereg_courses=prereg_courses,
-        term_groups=term_groups,
-        coreq_map=coreq_map,
-        elective_remaining=degree["elective"]["remaining_units"],
-        elective_required=degree["elective"]["required_units"],
-        unavailable={
-            code: reason
-            for code, reason in availability.reasons.items()
-            if code not in context["passed"]
-        },
-        course_lookup={course.code: course for course in all_courses},
-    )
-
-
 @student_bp.route("/planner", methods=("GET", "POST"))
 @student_required
 def planner():
@@ -664,13 +265,24 @@ def planner():
         all_courses,
         dependencies,
         passed_codes,
-        set(),
         conditions=context["conditions"],
         passed_units=context["passed_units"],
         current_term=context["current_term"],
         alternatives=context["alternatives"],
     )
     eligible_by_code = {course.code: course for course in availability.courses}
+    unavailable = sorted(
+        (
+            (course, availability.reasons[course.code])
+            for course in all_courses
+            if course.code in availability.reasons and course.code not in passed_codes
+        ),
+        key=lambda item: (
+            item[0].term_number is None,
+            item[0].term_number or 0,
+            item[0].name,
+        ),
+    )
     offerings = Offering.query.filter(
         Offering.chart_id == chart_id,
         Offering.course_code.in_(eligible_by_code or {"__none__"}),
@@ -689,6 +301,19 @@ def planner():
         instructors_by_course.setdefault(item["course_code"], set()).add(
             item["instructor"]
         )
+    # eligible courses with no group this term are listed at the end
+    unoffered = sorted(
+        (
+            course
+            for course in availability.courses
+            if course.code not in offerings_by_course
+        ),
+        key=lambda course: (
+            course.term_number is None,
+            course.term_number or 0,
+            course.name,
+        ),
+    )
 
     draft = (
         DraftPlan.query.filter_by(student_code=student_code)
@@ -722,6 +347,8 @@ def planner():
                 preferred_instructors,
                 student,
                 "student/planner.html",
+                unavailable,
+                unoffered,
                 status=400,
             )
 
@@ -771,6 +398,8 @@ def planner():
         preferred_instructors,
         student,
         "student/planner.html",
+        unavailable,
+        unoffered,
     )
 
 
@@ -833,7 +462,7 @@ def planner_print():
         exams=exams,
         conflicts=conflicts,
         unit_count=unit_count,
-        unit_limit=max_units(student.previous_gpa),
+        unit_limit=MAX_UNITS,
         student_code=student_code,
     )
 
@@ -856,8 +485,8 @@ def choose_chart():
         return redirect(url_for("student.profile"))
     if student.chart_id != chart.id:
         student.chart_id = chart.id
-        # selections and drafts belong to the previous chart's catalog
-        for model in (PreRegistered, PreRegisteredCourse, SelectedCourse, DraftPlan):
+        # drafts belong to the previous chart's catalog
+        for model in (DraftPlan,):
             model.query.filter_by(student_code=student.student_code).delete(
                 synchronize_session=False
             )
@@ -870,11 +499,7 @@ def choose_chart():
 @student_required
 def save_profile():
     student = db.session.get(Student, session["student_code"])
-    gpa = _parse_gpa(request.form.get("previous_gpa", ""))
-    if gpa is None or not 0 <= gpa <= 20:
-        flash("معدل ترم قبل باید عددی بین ۰ تا ۲۰ باشد.", "danger")
-        return redirect(url_for("student.profile"))
-    raw_current_term = normalize_text(request.form.get("current_term", "")).strip()
+    raw_current_term = _normalize_text(request.form.get("current_term", "")).strip()
     current_term = _parse_small_int(raw_current_term) if raw_current_term else None
     if raw_current_term and (current_term is None or not 2 <= current_term <= 8):
         flash("ترم کنونی باید عدد صحیحی بین ۲ تا ۸ باشد.", "danger")
@@ -907,14 +532,13 @@ def save_profile():
         for item in CourseEquivalent.query.filter_by(chart_id=chart_id)
     ]
     updated_passed = expand_passed(course_codes, equivalents)
-    # Keep transcript credits that do not map to courses in the current catalog.
+    # Keep credits saved earlier that do not map to courses in the current catalog.
     student.passed_units = unmatched_units + total_units(
         course
         for course in catalog_courses
         if course.code in updated_passed
     )
     student.current_term = current_term
-    student.previous_gpa = gpa
     student.profile_at = datetime.utcnow()
     PassedCourse.query.filter_by(student_code=student.student_code).delete(
         synchronize_session=False
@@ -924,8 +548,8 @@ def save_profile():
         for code in sorted(course_codes)
     )
     db.session.commit()
-    flash("اطلاعات دروس گذرانده و معدل ذخیره شد.", "success")
-    _flash_next("مرحلهٔ بعد: دروس قابل اخذ", "student.courses")
+    flash("اطلاعات دروس گذرانده و ترم ذخیره شد.", "success")
+    _flash_next("مرحلهٔ بعد: برنامه‌ریز", "student.planner")
     return redirect(url_for("student.profile"))
 
 
@@ -960,7 +584,7 @@ def _redirect_to_choose_chart():
 
 def _delete_student_data(student_code):
     """Remove a student and everything saved for them (used for guests)."""
-    for model in (PassedCourse, PreRegistered, PreRegisteredCourse, SelectedCourse, DraftPlan):
+    for model in (PassedCourse, DraftPlan):
         model.query.filter_by(student_code=student_code).delete(synchronize_session=False)
     Student.query.filter_by(student_code=student_code).delete(synchronize_session=False)
     db.session.commit()
@@ -1016,63 +640,19 @@ def _normalize_student_code(value):
     return normalized if _STUDENT_CODE_PATTERN.fullmatch(normalized) else None
 
 
+def _normalize_text(value):
+    return unicodedata.normalize("NFKC", value or "").translate(_DIGIT_TRANSLATION)
+
+
 def _parse_small_int(value):
     try:
-        number = int(normalize_text(value or "").strip())
+        number = int(_normalize_text(value or "").strip())
     except ValueError:
         return None
     return number if 0 < number <= 400 else None
 
 
-def _preview_course_names(course_codes, chart_id):
-    """Names for the preview; old codes borrow the name of the course they
-    count as through the equivalents sheet."""
-    names = dict(
-        db.session.query(Course.code, Course.name).filter(
-            Course.chart_id == chart_id, Course.code.in_(course_codes)
-        )
-    )
-    for equivalent, course_name in db.session.query(
-        CourseEquivalent, Course.name
-    ).join(
-        Course,
-        (Course.code == CourseEquivalent.course_code)
-        & (Course.chart_id == CourseEquivalent.chart_id),
-    ).filter(CourseEquivalent.chart_id == chart_id):
-        parts = equivalent.equivalent_codes.split("+")
-        for part in parts:
-            if part in course_codes and part not in names:
-                label = "معادل «" + course_name + "»"
-                names[part] = label if len(parts) == 1 else label + " (همراه با درس دیگر)"
-    return names
 
-
-def _unknown_codes(course_codes, chart_id):
-    known = {
-        code
-        for (code,) in db.session.query(Course.code).filter(
-            Course.chart_id == chart_id, Course.code.in_(course_codes)
-        )
-    }
-    equivalent_parts = {
-        part
-        for (codes,) in db.session.query(CourseEquivalent.equivalent_codes).filter_by(
-            chart_id=chart_id
-        )
-        for part in codes.split("+")
-    }
-    # codes neither in the catalog nor mentioned as an equivalent are ignored
-    return tuple(
-        code for code in course_codes if code not in known and code not in equivalent_parts
-    )
-
-
-def _parse_gpa(value):
-    try:
-        gpa = float((value or "").strip().translate(_DIGIT_TRANSLATION))
-    except ValueError:
-        return None
-    return gpa if math.isfinite(gpa) else None
 
 
 _JALALI_WEEKDAYS = ("شنبه", "یکشنبه", "دوشنبه", "سه‌شنبه", "چهارشنبه", "پنجشنبه", "جمعه")
@@ -1193,61 +773,35 @@ def _render_planner(
     preferred_instructors,
     student,
     template,
+    unavailable=(),
+    unoffered=(),
     status=200,
 ):
     selected = [offering_data[item] for item in selected_ids if item in offering_data]
     schedule, other_days = _weekly_schedule(selected)
     conflicts = find_conflicts(selected)
     unit_count = total_units(selected)
-    unit_limit = max_units(student.previous_gpa)
-    saved_codes = {
-        row.course_code
-        for row in SelectedCourse.query.filter_by(student_code=student.student_code)
-    }
-    priority_codes = saved_codes | {
-        offering_data[item]["course_code"] for item in selected_ids if item in offering_data
-    }
-    priority_codes &= set(offerings_by_course)
+    unit_limit = MAX_UNITS
 
+    # courses are ordered by the chart's suggested term only
     def _order(entry):
-        course_code, course_offerings = entry
+        _course_code, course_offerings = entry
         term = course_offerings[0]["term_number"]
-        return (
-            course_code not in priority_codes,      # saved courses first
-            term is None,                           # then by suggested term
-            term or 0,
-            course_offerings[0]["course_name"],
-        )
+        return (term is None, term or 0, course_offerings[0]["course_name"])
 
     offerings_by_course = dict(sorted(offerings_by_course.items(), key=_order))
-    priority_items = [
-        (code, items) for code, items in offerings_by_course.items() if code in priority_codes
-    ]
-    other_groups = {}
+    term_groups = {}
     for code, items in offerings_by_course.items():
-        if code not in priority_codes:
-            other_groups.setdefault(items[0]["term_number"], []).append((code, items))
-    context = _student_rule_context(student)
-    unoffered = (
-        Course.query.filter(
-            Course.chart_id == _chart_id(student),
-            Course.code.in_(saved_codes - set(offerings_by_course) - context["satisfied"]),
-        )
-        .order_by(Course.term_number.is_(None), Course.term_number, Course.name)
-        .all()
-        if saved_codes
-        else []
-    )
+        term_groups.setdefault(items[0]["term_number"], []).append((code, items))
     planner_data = _planner_json(offerings_by_course, selected_ids, unit_limit)
     planner_data["autosave_ms"] = autosave_seconds() * 1000
     return (
         render_template(
             template,
             offerings_by_course=offerings_by_course,
-            priority_codes=priority_codes,
-            priority_items=priority_items,
+            term_groups=term_groups,
+            unavailable=unavailable,
             unoffered=unoffered,
-            other_groups=other_groups,
             planner_data=planner_data,
             selected_ids=set(selected_ids),
             preferred_instructors=preferred_instructors,

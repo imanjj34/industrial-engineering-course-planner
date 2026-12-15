@@ -127,13 +127,13 @@ def test_planner_saves_groups_and_preferences_even_with_conflict_warnings(schedu
             Course(
                 code="1234567",
                 name="ریاضی",
-                total_units=12,
+                total_units=13,
                 course_type="اصلی",
             ),
             Course(
                 code="2345678",
                 name="فیزیک",
-                total_units=12,
+                total_units=13,
                 course_type="اصلی",
             ),
         ]
@@ -395,31 +395,16 @@ def test_group_menu_shows_how_many_groups_it_holds(scheduler_app):
     assert 'class="menu-text"' in card and "2 گروه" in card
 
 
-def test_saved_course_without_any_group_is_listed_with_an_explanation(scheduler_app):
-    from app.models import SelectedCourse
-
-    client = scheduler_app.test_client()
-    _login(client)                                          # creates the student
-    with scheduler_app.app_context():
-        db.session.add(Course(code="8888888", name="درس بدون گروه", total_units=2, course_type="اصلی", term_number=3))
-        db.session.commit()
-        db.session.add(SelectedCourse(student_code="12345678", course_code="8888888"))
-        db.session.commit()
-    html = client.get("/planner").get_data(as_text=True)
-    card = html[html.index('data-course="8888888"'):]
-    card = card[: card.index("</section>")]
-    assert "درس بدون گروه" in card
-    assert "هیچ گروه درسی برای این درس در این ترم در نظر گرفته نشده است" in card
-    assert 'type="radio"' not in card and 'type="checkbox"' not in card      # nothing to choose
 
 
-def test_unsaved_courses_without_groups_are_not_listed(scheduler_app):
+def test_eligible_courses_without_groups_are_listed_at_the_end(scheduler_app):
     with scheduler_app.app_context():
         db.session.add(Course(code="8888888", name="درس بدون گروه", total_units=2, course_type="اصلی", term_number=3))
         db.session.commit()
     client = scheduler_app.test_client()
     _login(client)
-    assert "درس بدون گروه" not in client.get("/planner").get_data(as_text=True)
+    html = client.get("/planner").get_data(as_text=True)
+    assert "درس بدون گروه" in html and "قابل اخذ، بدون گروه در این ترم" in html
 
 
 def test_planner_autosave_delay_comes_from_the_admin_setting(scheduler_app):

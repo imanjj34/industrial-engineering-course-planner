@@ -1,4 +1,3 @@
-from io import BytesIO
 import re
 import sqlite3
 from uuid import uuid4
@@ -15,11 +14,8 @@ from app.models import (
     Course,
     Offering,
     PassedCourse,
-    PreRegistered,
-    PreRegisteredCourse,
     Student,
 )
-from app.services.golestan_parser import GolestanParseError, ParsedGolestanPdf
 
 
 @pytest.fixture
@@ -76,7 +72,7 @@ def test_student_login_validates_code_and_uses_a_fresh_secure_session(student_ap
         assert dict(browser_session) == {"student_code": "12345678"}
     with student_app.app_context():
         student = db.session.get(Student, "12345678")
-        assert student.previous_gpa is None
+        assert student.current_term is None and student.chart_id == 1
 
 
 def test_login_is_csrf_protected_and_rate_limited(student_app):
@@ -134,7 +130,7 @@ def test_profile_requires_login_and_displays_courses_grouped_by_term(student_app
     assert b'group-select-all' in response.data
 
 
-def test_profile_saves_only_valid_gpa_and_passed_course_codes(student_app):
+def test_profile_saves_term_and_passed_course_codes_without_asking_for_a_gpa(student_app):
     client = student_app.test_client()
     login(client)
     with student_app.app_context():
@@ -146,64 +142,49 @@ def test_profile_saves_only_valid_gpa_and_passed_course_codes(student_app):
         )
         db.session.commit()
 
-    token = csrf_token(client, "/profile")
-    invalid_gpa = client.post(
+    page = client.get("/profile").get_data(as_text=True)
+    assert 'name="previous_gpa"' not in page and "معدل ترم قبل" not in page
+    assert "ورود اطلاعات" not in page and "راهنمای دریافت" not in page
+
+    invalid_term = client.post(
         "/profile",
         data={
-            "csrf_token": token,
-            "completed_previous_term": "yes",
-            "previous_gpa": "20.1",
+            "csrf_token": csrf_token(client, "/profile"),
+            "current_term": "9",
             "passed_course_codes": ["1234567"],
         },
         follow_redirects=True,
     )
-    assert "بین ۰ تا ۲۰".encode() in invalid_gpa.data
+    assert "بین ۲ تا ۸".encode() in invalid_term.data
     with student_app.app_context():
-        assert db.session.get(Student, "12345678").previous_gpa is None
         assert PassedCourse.query.count() == 0
 
     saved = client.post(
         "/profile",
         data={
             "csrf_token": csrf_token(client, "/profile"),
-            "completed_previous_term": "yes",
-            "previous_gpa": "0",
+            "current_term": "3",
             "passed_course_codes": ["1234567"],
         },
         follow_redirects=True,
     )
-    assert "اطلاعات دروس گذرانده و معدل ذخیره شد".encode() in saved.data
+    assert "اطلاعات دروس گذرانده و ترم ذخیره شد".encode() in saved.data
     with student_app.app_context():
         student = db.session.get(Student, "12345678")
-        assert student.previous_gpa == 0
+        assert student.current_term == 3 and student.passed_units == 3
+        assert student.profile_at is not None
         assert [row.course_code for row in PassedCourse.query.all()] == ["1234567"]
 
-    upper_boundary = client.post(
+    # the term is optional; the passed courses are replaced by the new selection
+    again = client.post(
         "/profile",
-        data={
-            "csrf_token": csrf_token(client, "/profile"),
-            "completed_previous_term": "yes",
-            "previous_gpa": "20",
-            "passed_course_codes": ["1234567"],
-        },
+        data={"csrf_token": csrf_token(client, "/profile"), "passed_course_codes": ["2345678"]},
         follow_redirects=True,
     )
-    assert "اطلاعات دروس گذرانده و معدل ذخیره شد".encode() in upper_boundary.data
+    assert "اطلاعات دروس گذرانده و ترم ذخیره شد".encode() in again.data
     with student_app.app_context():
-        assert db.session.get(Student, "12345678").previous_gpa == 20
-
-    # the GPA is always required now (course selection starts from the second term)
-    missing = client.post(
-        "/profile",
-        data={"csrf_token": csrf_token(client, "/profile"), "previous_gpa": "",
-              "passed_course_codes": ["2345678"]},
-        follow_redirects=True,
-    )
-    assert "بین ۰ تا ۲۰".encode() in missing.data
-    with student_app.app_context():
-        assert db.session.get(Student, "12345678").previous_gpa == 20      # unchanged
-        assert [row.course_code for row in PassedCourse.query.all()] == ["1234567"]
-        assert db.session.get(Student, "12345678").profile_at is not None
+        assert db.session.get(Student, "12345678").current_term is None
+        assert [row.course_code for row in PassedCourse.query.all()] == ["2345678"]
 
 
 def test_profile_page_no_longer_asks_whether_a_term_was_finished(student_app):
@@ -221,38 +202,18 @@ def test_saving_shows_a_next_step_button_in_the_status_bar(student_app):
         db.session.commit()
     saved = client.post(
         "/profile",
-        data={"csrf_token": csrf_token(client, "/profile"), "previous_gpa": "17", "passed_course_codes": ["1234567"]},
+        data={"csrf_token": csrf_token(client, "/profile"), "current_term": "3", "passed_course_codes": ["1234567"]},
         follow_redirects=True,
     ).get_data(as_text=True)
-    assert 'href="/courses"' in saved and "مرحلهٔ بعد: دروس قابل اخذ" in saved
+    assert 'href="/planner"' in saved and "مرحلهٔ بعد: برنامه‌ریز" in saved
     failed = client.post(
         "/profile",
-        data={"csrf_token": csrf_token(client, "/profile"), "previous_gpa": "99"},
+        data={"csrf_token": csrf_token(client, "/profile"), "current_term": "99"},
         follow_redirects=True,
     ).get_data(as_text=True)
     assert "مرحلهٔ بعد" not in failed             # only a successful save offers the next step
 
 
-def test_pdf_hint_is_hidden_after_a_golestan_import_and_data_page_shows_the_summary(student_app):
-    from datetime import datetime
-
-    client = student_app.test_client()
-    login(client)
-    assert "می‌خواهید اطلاعات را از PDF گلستان وارد کنید" in client.get("/profile").get_data(as_text=True)
-    assert "اطلاعات واردشدهٔ شما" not in client.get("/data").get_data(as_text=True)
-    with student_app.app_context():
-        student = db.session.get(Student, "12345678")
-        student.transcript_at = datetime(2026, 12, 7, 10, 10)     # 13:40 in Iran (UTC+03:30)
-        student.previous_gpa = 17.09
-        student.current_term = 5
-        db.session.add(PassedCourse(student_code="12345678", course_code="1234567"))
-        db.session.commit()
-    profile = client.get("/profile").get_data(as_text=True)
-    assert "می‌خواهید اطلاعات را از PDF گلستان وارد کنید" not in profile
-    data = client.get("/data").get_data(as_text=True)
-    assert "اطلاعات واردشدهٔ شما" in data
-    assert "1405/09/16 13:40" in data                # last update (Jalali, Tehran time)
-    assert "1 درس گذرانده" in data and "ترم 4" in data and "17.09" in data
 
 def test_profile_rejects_unknown_passed_course_codes_without_overwriting_data(
     student_app,
@@ -265,7 +226,7 @@ def test_profile_rejects_unknown_passed_course_codes_without_overwriting_data(
         )
         db.session.add(course)
         student = db.session.get(Student, "12345678")
-        student.previous_gpa = 15
+        student.current_term = 4
         db.session.add(
             PassedCourse(student_code="12345678", course_code=course.code)
         )
@@ -275,402 +236,29 @@ def test_profile_rejects_unknown_passed_course_codes_without_overwriting_data(
         "/profile",
         data={
             "csrf_token": csrf_token(client, "/profile"),
-            "completed_previous_term": "yes",
-            "previous_gpa": "16",
+            "current_term": "5",
             "passed_course_codes": ["7654321"],
         },
         follow_redirects=True,
     )
     assert "کد درس انتخاب‌شده معتبر نیست".encode() in response.data
     with student_app.app_context():
-        assert db.session.get(Student, "12345678").previous_gpa == 15
+        assert db.session.get(Student, "12345678").current_term == 4
         assert [row.course_code for row in PassedCourse.query.all()] == ["1234567"]
 
 
-def test_transcript_import_previews_in_memory_and_saves_only_confirmed_codes_and_gpa(
-    student_app, monkeypatch
-):
-    client = student_app.test_client()
-    login(client)
-    with student_app.app_context():
-        db.session.add_all(
-            [
-                Course(code="1234567", name="ریاضی", total_units=3, course_type="پایه"),
-                Course(code="2345678", name="فیزیک", total_units=4, course_type="پایه"),
-            ]
-        )
-        db.session.commit()
-
-    def parse_uploaded_pdf(pdf_bytes):
-        assert pdf_bytes == b"%PDF-memory-only"
-        assert isinstance(request.files["pdf"].stream, BytesIO)
-        return ParsedGolestanPdf(
-            source="transcript",
-            student_code="12345678",
-            course_codes=("1234567", "2345678"),
-            gpa=16.25,
-            units=7,
-            reported_units=7,
-            warnings=(),
-        )
-
-    monkeypatch.setattr(
-        "app.blueprints.student.views.parse_transcript_pdf", parse_uploaded_pdf
-    )
-    preview = client.post(
-        "/profile/import",
-        data={
-            "csrf_token": csrf_token(client, "/profile"),
-            "source": "transcript",
-            "pdf": (BytesIO(b"%PDF-memory-only"), "transcript.pdf"),
-        },
-        content_type="multipart/form-data",
-    )
-    assert preview.status_code == 200
-    assert "منبع: کارنامه دانشجو".encode() in preview.data
-    assert "معدل ترم قبلت 16.25".encode() in preview.data
-    assert b'name="transcript_course_codes" value="1234567"' in preview.data
-    with student_app.app_context():
-        assert PassedCourse.query.count() == 0
-        assert db.session.get(Student, "12345678").previous_gpa is None
-
-    saved = client.post(
-        "/profile/import/confirm",
-        data={
-            "csrf_token": csrf_token(client, "/profile"),
-            "source": "transcript",
-            "course_codes": ["2345678", ""],
-            "previous_gpa": "16.25",
-        },
-        follow_redirects=True,
-    )
-    assert "کد درس‌های گذرانده و معدل ذخیره شد".encode() in saved.data
-    with student_app.app_context():
-        assert db.session.get(Student, "12345678").previous_gpa == 16.25
-        assert [row.course_code for row in PassedCourse.query.order_by(PassedCourse.course_code)] == [
-            "2345678",
-        ]
 
 
-def test_preregistration_import_saves_course_codes_without_overwriting_profile(
-    student_app, monkeypatch
-):
-    client = student_app.test_client()
-    login(client)
-    with student_app.app_context():
-        db.session.add(
-            Course(code="1234567", name="ریاضی", total_units=3, course_type="پایه")
-        )
-        student = db.session.get(Student, "12345678")
-        student.previous_gpa = 15
-        db.session.commit()
-
-    def parse_uploaded_pdf(_pdf_bytes):
-        assert isinstance(request.files["pdf"].stream, BytesIO)
-        return ParsedGolestanPdf(
-            source="preregistration",
-            student_code=None,
-            course_codes=("1234567",),
-            gpa=None,
-            units=3,
-            reported_units=3,
-            warnings=(),
-        )
-
-    monkeypatch.setattr(
-        "app.blueprints.student.views.parse_preregistration_pdf", parse_uploaded_pdf
-    )
-    preview = client.post(
-        "/profile/import",
-        data={
-            "csrf_token": csrf_token(client, "/profile"),
-            "source": "preregistration",
-            "pdf": (BytesIO(b"%PDF-memory-only"), "preregistration.pdf"),
-        },
-        content_type="multipart/form-data",
-    )
-    assert preview.status_code == 200
-    assert "منبع: نتیجه ثبت‌نام مقدماتی".encode() in preview.data
-
-    saved = client.post(
-        "/profile/import/confirm",
-        data={
-            "csrf_token": csrf_token(client, "/profile"),
-            "source": "preregistration",
-            "course_codes": ["1234567"],
-        },
-        follow_redirects=True,
-    )
-    assert "کد درس‌های پیش‌ثبت‌نامی ذخیره شد".encode() in saved.data
-    with student_app.app_context():
-        assert db.session.get(Student, "12345678").previous_gpa == 15
-        assert PassedCourse.query.count() == 0
-        assert [row.course_code for row in PreRegisteredCourse.query.all()] == [
-            "1234567"
-        ]
-    assert "پیش‌ثبت‌نام‌شده".encode() in client.get("/courses").data
 
 
-def test_both_pdfs_preview_and_save_with_one_confirmation(student_app, monkeypatch):
-    client = student_app.test_client()
-    login(client)
-    with student_app.app_context():
-        db.session.add_all(
-            [
-                Course(code="1234567", name="ریاضی", total_units=3, course_type="پایه"),
-                Course(code="2345678", name="فیزیک", total_units=4, course_type="پایه"),
-            ]
-        )
-        db.session.commit()
-
-    monkeypatch.setattr(
-        "app.blueprints.student.views.parse_transcript_pdf",
-        lambda _content: ParsedGolestanPdf(
-            source="transcript",
-            student_code="12345678",
-            course_codes=("1234567",),
-            gpa=16.25,
-            units=3,
-            reported_units=3,
-            warnings=(),
-            completed_terms=5,
-        ),
-    )
-    monkeypatch.setattr(
-        "app.blueprints.student.views.parse_preregistration_pdf",
-        lambda _content: ParsedGolestanPdf(
-            source="preregistration",
-            student_code=None,
-            course_codes=("2345678",),
-            gpa=None,
-            units=4,
-            reported_units=4,
-            warnings=(),
-        ),
-    )
-    preview = client.post(
-        "/profile/import",
-        data={
-            "csrf_token": csrf_token(client, "/profile"),
-            "transcript_pdf": (BytesIO(b"%PDF-transcript"), "transcript.pdf"),
-            "preregistration_pdf": (
-                BytesIO(b"%PDF-preregistration"),
-                "preregistration.pdf",
-            ),
-        },
-        content_type="multipart/form-data",
-    )
-    assert preview.status_code == 200
-    assert "پیش‌نمایش · منبع: کارنامه دانشجو".encode() in preview.data
-    assert "پیش‌نمایش · منبع: نتیجه ثبت‌نام مقدماتی".encode() in preview.data
-    assert "این‌ها را در 5 ترم گذرانده‌ای".encode() in preview.data
-    assert preview.data.count("تأیید و ذخیره".encode()) == 1
-    with student_app.app_context():
-        assert PassedCourse.query.count() == 0
-        assert PreRegisteredCourse.query.count() == 0
-
-    saved = client.post(
-        "/profile/import/confirm",
-        data={
-            "csrf_token": csrf_token(client, "/profile"),
-            "source": ["transcript", "preregistration"],
-            "transcript_course_codes": ["1234567"],
-            "preregistration_course_codes": ["2345678"],
-            "previous_gpa": "16.25",
-            "current_term": "6",
-            "passed_units": "3",
-        },
-        follow_redirects=True,
-    )
-    assert "کد درس‌های گذرانده و معدل ذخیره شد".encode() in saved.data
-    assert "کد درس‌های پیش‌ثبت‌نامی ذخیره شد".encode() in saved.data
-    with student_app.app_context():
-        student = db.session.get(Student, "12345678")
-        assert student.previous_gpa == 16.25 and student.current_term == 6
-        assert [row.course_code for row in PassedCourse.query.all()] == ["1234567"]
-        assert [row.course_code for row in PreRegisteredCourse.query.all()] == ["2345678"]
 
 
-def test_partial_pdf_failure_keeps_successful_preview_and_existing_failed_source(
-    student_app, monkeypatch
-):
-    from datetime import datetime
-
-    client = student_app.test_client()
-    login(client)
-    with student_app.app_context():
-        db.session.add(Course(code="1234567", name="ریاضی", total_units=3, course_type="پایه"))
-        student = db.session.get(Student, "12345678")
-        student.prereg_at = datetime(2026, 1, 1)
-        db.session.add(
-            PreRegisteredCourse(student_code="12345678", course_code="1234567")
-        )
-        db.session.commit()
-
-    monkeypatch.setattr(
-        "app.blueprints.student.views.parse_transcript_pdf",
-        lambda _content: ParsedGolestanPdf(
-            source="transcript",
-            student_code="12345678",
-            course_codes=("2345678",),
-            gpa=17,
-            units=3,
-            reported_units=3,
-            warnings=(),
-        ),
-    )
-
-    def reject_preregistration(_content):
-        raise GolestanParseError("نتیجه ثبت‌نام مقدماتی خوانده نشد.")
-
-    monkeypatch.setattr(
-        "app.blueprints.student.views.parse_preregistration_pdf",
-        reject_preregistration,
-    )
-    preview = client.post(
-        "/profile/import",
-        data={
-            "csrf_token": csrf_token(client, "/profile"),
-            "transcript_pdf": (BytesIO(b"%PDF-transcript"), "transcript.pdf"),
-            "preregistration_pdf": (
-                BytesIO(b"%PDF-preregistration"),
-                "preregistration.pdf",
-            ),
-        },
-        content_type="multipart/form-data",
-    )
-    assert "نتیجه ثبت‌نام مقدماتی خوانده نشد.".encode() in preview.data
-    assert "پیش‌نمایش · منبع: کارنامه دانشجو".encode() in preview.data
-    assert preview.data.count("تأیید و ذخیره".encode()) == 1
-
-    saved = client.post(
-        "/profile/import/confirm",
-        data={
-            "csrf_token": csrf_token(client, "/profile"),
-            "source": "transcript",
-            "transcript_course_codes": ["2345678"],
-            "previous_gpa": "17",
-            "current_term": "",
-            "passed_units": "3",
-        },
-        follow_redirects=True,
-    )
-    assert "کد درس‌های گذرانده و معدل ذخیره شد".encode() in saved.data
-    with student_app.app_context():
-        student = db.session.get(Student, "12345678")
-        assert student.previous_gpa == 17
-        assert student.prereg_at == datetime(2026, 1, 1)
-        assert [row.course_code for row in PreRegisteredCourse.query.all()] == ["1234567"]
-        assert [row.course_code for row in PassedCourse.query.all()] == ["2345678"]
 
 
-def test_one_pdf_confirmation_preserves_the_other_import(student_app):
-    from datetime import datetime
-
-    client = student_app.test_client()
-    login(client)
-    with student_app.app_context():
-        student = db.session.get(Student, "12345678")
-        student.prereg_at = datetime(2026, 1, 1)
-        db.session.add(
-            PreRegisteredCourse(student_code="12345678", course_code="1234567")
-        )
-        db.session.commit()
-
-    client.post(
-        "/profile/import/confirm",
-        data={
-            "csrf_token": csrf_token(client, "/profile"),
-            "source": "transcript",
-            "transcript_course_codes": ["2345678"],
-            "previous_gpa": "17",
-            "current_term": "",
-            "passed_units": "3",
-        },
-    )
-    with student_app.app_context():
-        student = db.session.get(Student, "12345678")
-        assert student.prereg_at == datetime(2026, 1, 1)
-        assert [row.course_code for row in PreRegisteredCourse.query.all()] == ["1234567"]
 
 
-def test_invalid_combined_confirmation_saves_neither_source(student_app):
-    client = student_app.test_client()
-    login(client)
-    with student_app.app_context():
-        db.session.add(Course(code="1234567", name="ریاضی", total_units=3, course_type="پایه"))
-        db.session.commit()
-
-    response = client.post(
-        "/profile/import/confirm",
-        data={
-            "csrf_token": csrf_token(client, "/profile"),
-            "source": ["transcript", "preregistration"],
-            "transcript_course_codes": ["1234567"],
-            "preregistration_course_codes": ["7654321"],
-            "previous_gpa": "17",
-            "current_term": "",
-            "passed_units": "3",
-        },
-        follow_redirects=True,
-    )
-    assert "یک یا چند کد درس در فهرست دروس پیدا نشد".encode() in response.data
-    with student_app.app_context():
-        student = db.session.get(Student, "12345678")
-        assert student.previous_gpa is None
-        assert PassedCourse.query.count() == 0
-        assert PreRegisteredCourse.query.count() == 0
 
 
-def test_courses_page_marks_preregistration_and_warns_above_unit_limit(student_app):
-    client = student_app.test_client()
-    login(client)
-    with student_app.app_context():
-        db.session.add_all(
-            [
-                Course(
-                    code="1234567",
-                    name="درس پیش‌ثبت‌نام",
-                    total_units=8,
-                    course_type="اصلی",
-                ),
-                Course(
-                    code="2345678",
-                    name="درس دیگر",
-                    total_units=7,
-                    course_type="اصلی",
-                ),
-            ]
-        )
-        student = db.session.get(Student, "12345678")
-        student.previous_gpa = 11.99
-        offering = Offering(
-            course_code="1234567",
-            group_number="1",
-            instructor="استاد",
-        )
-        db.session.add(offering)
-        db.session.flush()
-        db.session.add(PreRegistered(student_code=student.student_code, offering_id=offering.id))
-        db.session.commit()
-
-    response = client.get("/courses")
-    assert response.status_code == 200
-    assert response.data.index("درس پیش‌ثبت‌نام".encode()) < response.data.index(
-        "درس دیگر".encode()
-    )
-    assert "پیش‌ثبت‌نام‌شده".encode() in response.data
-
-    submitted = client.post(
-        "/courses",
-        data={
-            "csrf_token": csrf_token(client, "/courses"),
-            "course_codes": ["1234567", "2345678"],
-        },
-    )
-    assert submitted.status_code == 200
-    assert "مجموع انتخاب نهایی: 15 واحد".encode() in submitted.data
-    assert "از سقف 14 واحد بیشتر است".encode() in submitted.data
 
 
 def test_old_database_is_rebuilt_for_per_chart_catalogs_but_students_are_kept(tmp_path):
@@ -687,6 +275,10 @@ def test_old_database_is_rebuilt_for_per_chart_catalogs_but_students_are_kept(tm
             "CREATE TABLE students (student_code VARCHAR(30) PRIMARY KEY, previous_gpa FLOAT)"
         )
         connection.execute("INSERT INTO students VALUES ('40343363', 17.5)")
+        # tables of the removed PDF import / pre-registration / saved-selection features
+        connection.execute("CREATE TABLE pre_registered (student_code VARCHAR(30), offering_id INTEGER)")
+        connection.execute("CREATE TABLE pre_registered_courses (student_code VARCHAR(30), course_code VARCHAR(7))")
+        connection.execute("CREATE TABLE selected_courses (student_code VARCHAR(30), course_code VARCHAR(7))")
 
     application = create_app(
         {
@@ -700,25 +292,11 @@ def test_old_database_is_rebuilt_for_per_chart_catalogs_but_students_are_kept(tm
         assert {"chart_id", "term_number", "note"} <= columns
         assert Course.query.count() == 0                     # catalog is re-uploaded per chart
         student = db.session.get(Student, "40343363")        # student data survives
-        assert student.previous_gpa == 17.5 and student.is_guest is False and student.chart_id is None
+        assert student.is_guest is False and student.chart_id is None
+        tables = set(inspect(db.engine).get_table_names())
+        assert not tables & {"pre_registered", "pre_registered_courses", "selected_courses"}
 
 
-def test_preview_names_old_codes_through_the_equivalents_sheet(student_app):
-    app = student_app
-    from app.blueprints.student.views import _preview_course_names
-    from app.extensions import db
-    from app.models import Course, CourseEquivalent
-
-    with app.app_context():
-        db.session.add_all([
-            Course(code="2214362", name="اقتصاد کلان", total_units=2, practical_units=0, course_type="اصلی"),
-            CourseEquivalent(course_code="2214362", equivalent_codes="2214342"),
-        ])
-        db.session.commit()
-        names = _preview_course_names(("2214362", "2214342", "9999999"), 1)
-        assert names["2214362"] == "اقتصاد کلان"
-        assert names["2214342"] == "معادل «اقتصاد کلان»"
-        assert "9999999" not in names
 
 
 # ---- home / data entry / academic info are separate pages ----
@@ -739,22 +317,15 @@ def test_home_requires_login_and_shows_summary_and_links(student_app):
     login(client)
     response = client.get("/home")
     assert response.status_code == 200
-    for target in ("/data", "/profile", "/courses", "/planner"):
+    for target in ("/profile", "/planner"):
         assert f'href="{target}"'.encode() in response.data
-    assert "سقف واحد مجاز".encode() in response.data
+    for removed in ("/data", "/courses", "/help"):
+        assert f'href="{removed}"'.encode() not in response.data
+    assert "سقف واحد مجاز".encode() not in response.data
+    for path in ("/data", "/courses", "/help"):
+        assert client.get(path).status_code == 404
 
 
-def test_data_entry_has_the_pdf_forms_and_profile_does_not(student_app):
-    client = student_app.test_client()
-    login(client)
-    data_page = client.get("/data")
-    profile_page = client.get("/profile")
-    assert data_page.status_code == 200 and profile_page.status_code == 200
-    assert b'name="transcript_pdf"' in data_page.data
-    assert b'name="preregistration_pdf"' in data_page.data
-    assert b'name="transcript_pdf"' not in profile_page.data
-    assert b'name="previous_gpa"' in profile_page.data
-    assert b'name="previous_gpa"' not in data_page.data
 
 
 def test_passed_courses_can_be_listed_by_term_or_by_course_type(student_app):
@@ -776,22 +347,6 @@ def test_passed_courses_can_be_listed_by_term_or_by_course_type(student_app):
     assert "disabled" in type_panel
 
 
-def test_courses_page_does_not_list_passed_courses_as_unavailable(student_app):
-    from app.models import Dependency
-
-    _add_typed_courses(student_app)
-    client = student_app.test_client()
-    login(client)
-    with student_app.app_context():
-        db.session.add(PassedCourse(student_code="12345678", course_code="1111111"))
-        db.session.add(Dependency(course_code="2222222", related_code="3333333", type="prereq"))
-        db.session.commit()
-    html = client.get("/courses").get_data(as_text=True)
-    unavailable = html[html.index("درس‌های غیرقابل اخذ"):]
-    assert "ریاضی ۱" not in unavailable          # passed: hidden
-    assert "قبلاً گذرانده" not in unavailable.replace("که قبلاً گذرانده‌اید در این فهرست", "")
-    assert "کنترل کیفیت" in unavailable           # real reason is still shown
-    assert "راهنمای رنگ‌ها" in html
 
 
 def test_course_type_info_has_a_fallback():
@@ -829,59 +384,25 @@ def _term_courses(student_app):
         db.session.commit()
 
 
-def test_courses_page_groups_by_term_and_saves_the_selection(student_app):
-    from app.models import SelectedCourse
-
-    _term_courses(student_app)
-    client = student_app.test_client()
-    login(client)
-    html = client.get("/courses").get_data(as_text=True)
-    assert "ترم پیشنهادی 2" in html and "ترم پیشنهادی 4" in html
-    assert 'id="unit-count"' in html and "live-bar" in html
-
-    response = client.post(
-        "/courses",
-        data={"csrf_token": csrf_token(client, "/courses"), "course_codes": ["3333333"]},
-    )
-    assert response.status_code == 200
-    with student_app.app_context():
-        assert [r.course_code for r in SelectedCourse.query.all()] == ["3333333"]
-    # the saved choice is checked again on the next visit
-    again = client.get("/courses").get_data(as_text=True)
-    assert re.search(r'data-code="3333333"[^>]*checked', again, re.S)
-    assert not re.search(r'data-code="1111111"[^>]*checked', again, re.S)
 
 
-def test_invalid_course_submission_keeps_the_saved_selection(student_app):
-    from app.models import SelectedCourse
-
-    _term_courses(student_app)
-    client = student_app.test_client()
-    login(client)
-    token = csrf_token(client, "/courses")
-    client.post("/courses", data={"csrf_token": token, "course_codes": ["1111111"]})
-    client.post("/courses", data={"csrf_token": token, "course_codes": ["9999999"]})
-    with student_app.app_context():
-        assert [r.course_code for r in SelectedCourse.query.all()] == ["1111111"]
 
 
-def test_planner_lists_saved_courses_first_and_exposes_live_data(student_app):
+def test_planner_lists_courses_by_suggested_term_and_exposes_live_data(student_app):
     import json
 
     _term_courses(student_app)
     client = student_app.test_client()
     login(client)
-    client.post(
-        "/courses",
-        data={"csrf_token": csrf_token(client, "/courses"), "course_codes": ["3333333"]},
-    )
     html = client.get("/planner").get_data(as_text=True)
     names = [n.strip() for n in re.findall(r'<h3 class="h6 mb-1">([^<]+?)\s*<span', html)]
-    assert names[0] == "ج" and set(names) == {"ج", "الف", "ب"}   # saved course first
-    assert "درس‌های ذخیره‌شدهٔ شما" in html and 'id="panel-schedule"' in html and 'id="exam-body"' in html and 'role="tab"' not in html
+    assert names == ["الف", "ب", "ج"]                      # term 2 (by name), then term 4
+    assert "درس‌های ذخیره‌شدهٔ شما" not in html and 'id="only-priority"' not in html
+    assert 'id="panel-schedule"' in html and 'id="exam-body"' in html and 'role="tab"' not in html
     blob = re.search(r'<script type="application/json" id="planner-data">(.*?)</script>', html, re.S)
     data = json.loads(blob.group(1))
     assert data["days"][0] == "شنبه" and len(data["offerings"]) == 3
+    assert data["unit_limit"] == 24
     first = next(iter(data["offerings"].values()))
     assert {"sessions", "exams", "css", "units", "group"} <= set(first)
     assert first["exams"][0]["date_fa"] == "1405/10/24"          # 2027-01-14 in Jalali
@@ -904,7 +425,7 @@ def test_home_shows_degree_progress_with_the_elective_requirement(student_app):
     assert "1 درس · 3 واحد" in table
 
 
-def test_planner_orders_saved_courses_first_then_by_suggested_term(student_app):
+def test_planner_orders_courses_only_by_suggested_term(student_app):
     _term_courses(student_app)
     with student_app.app_context():
         db.session.add_all([
@@ -917,15 +438,31 @@ def test_planner_orders_saved_courses_first_then_by_suggested_term(student_app):
         db.session.commit()
     client = student_app.test_client()
     login(client)
-    client.post(
-        "/courses",
-        data={"csrf_token": csrf_token(client, "/courses"), "course_codes": ["3333333"]},
-    )
     html = client.get("/planner").get_data(as_text=True)
     names = [n.strip() for n in re.findall(r'<h3 class="h6 mb-1">([^<]+?)\s*<span', html)]
-    # saved course, then term 1, term 2 (by name), term 4 is saved already, unknown term last
-    assert names == ["ج", "د", "الف", "ب", "ه"]
+    assert names == ["د", "الف", "ب", "ج", "ه"]             # term 1, 2 (by name), 4, unknown last
     assert html.index("ترم پیشنهادی 1") < html.index("ترم پیشنهادی 2") < html.index("بدون ترم پیشنهادی")
+
+
+def test_planner_shows_unavailable_courses_last_with_their_reason_and_a_toggle(student_app):
+    from app.models import Dependency
+
+    _term_courses(student_app)
+    with student_app.app_context():
+        db.session.add(Course(code="6666666", name="پیشرفته", total_units=3,
+                              course_type="اصلی", term_number=5))
+        db.session.add(Dependency(chart_id=1, course_code="6666666", related_code="1111111", type="prereq"))
+        db.session.add(PassedCourse(student_code="12345678", course_code="2222222"))
+        db.session.commit()
+    client = student_app.test_client()
+    login(client)
+    html = client.get("/planner").get_data(as_text=True)
+    assert 'id="show-unavailable"' in html and 'id="unavailable-section"' in html
+    section = html[html.index('id="unavailable-section"'):]
+    assert "پیشرفته" in section and "پیش‌نیازهای گذرانده‌نشده" in section and "الف (1111111)" in section
+    assert "ب" not in re.findall(r'<h3 class="h6 mb-1">([^<]+?)\s*<span', section)   # passed courses are not listed
+    assert "1111111" in html.split('id="unavailable-section"')[0]    # the prerequisite itself is selectable
+    assert "6666666" not in html.split('id="unavailable-section"')[0]  # no class times for locked courses
 
 
 def test_week_parity_is_shown_in_persian_not_as_even_odd(student_app):
@@ -979,13 +516,13 @@ def test_student_without_a_chart_is_sent_to_choose_one_when_several_exist(studen
         db.session.commit()
     client = student_app.test_client()
     login(client, "50043363")
-    response = client.get("/courses")
+    response = client.get("/planner")
     assert response.status_code == 302 and response.location.endswith("/profile")
     chosen = client.post(
         "/profile/chart", data={"csrf_token": csrf_token(client, "/profile"), "chart_id": "2"}
     )
     assert chosen.status_code == 302
-    assert client.get("/courses").status_code == 200
+    assert client.get("/planner").status_code == 200
 
 
 def test_each_chart_only_shows_its_own_courses(student_app):
@@ -1107,11 +644,11 @@ def test_root_address_sends_visitors_to_login_or_home(student_app):
 
 def test_protected_page_without_cookie_goes_to_login_and_comes_back_after_it(student_app):
     client = student_app.test_client()
-    moved = client.get("/courses")
-    assert moved.status_code == 302 and moved.location.endswith("/login?next=/courses")
+    moved = client.get("/planner")
+    assert moved.status_code == 302 and moved.location.endswith("/login?next=/planner")
     token = csrf_token(client)
-    done = client.post("/login?next=/courses", data={"csrf_token": token, "student_code": "12345678"})
-    assert done.status_code == 302 and done.location.endswith("/courses")
+    done = client.post("/login?next=/planner", data={"csrf_token": token, "student_code": "12345678"})
+    assert done.status_code == 302 and done.location.endswith("/planner")
 
 
 @pytest.mark.parametrize("bad", ["https://evil.example/", "//evil.example", "/\\evil", "/logout", "javascript:alert(1)"])
@@ -1140,14 +677,14 @@ def test_login_page_has_no_helper_text_under_the_code_field(student_app):
 def test_every_page_has_theme_toggle_footer_and_mobile_menu(student_app):
     client = student_app.test_client()
     login(client)
-    for url in ("/home", "/data", "/profile", "/help", "/login"):
+    for url in ("/home", "/planner", "/profile", "/login"):
         html = client.get(url, follow_redirects=True).get_data(as_text=True)
         assert "data-theme-toggle" in html and 'class="app-footer"' in html
         assert 'data-bs-theme="' in html and 'name="color-scheme"' in html
     assert "data-nav-toggle" in client.get("/home").get_data(as_text=True)
 
 
-# ---- data page summary, elective units from the database, chart override ----
+# ---- elective units from the database, chart override ----
 
 def _transcript_imported(student_app, code="12345678"):
     from datetime import datetime
@@ -1158,8 +695,6 @@ def _transcript_imported(student_app, code="12345678"):
             Course(code="2222222", name="اختیاری الف", total_units=2, course_type="اختیاری"),
         ])
         student = db.session.get(Student, code)
-        student.transcript_at = datetime(2026, 12, 7, 10, 10)
-        student.previous_gpa = 17.5
         student.current_term = 3
         student.passed_units = 5
         db.session.add_all([PassedCourse(student_code=code, course_code="1111111"),
@@ -1167,16 +702,6 @@ def _transcript_imported(student_app, code="12345678"):
         db.session.commit()
 
 
-def test_data_page_summary_is_below_the_upload_forms_and_shows_units_with_a_breakdown(student_app):
-    client = student_app.test_client()
-    login(client)
-    _transcript_imported(student_app)
-    html = client.get("/data").get_data(as_text=True)
-    assert html.index('name="transcript_pdf"') < html.index('id="entered-title"')  # moved to the bottom
-    table = html[html.index('id="entered-title"'):]
-    table = table[: table.index("</section>")]
-    assert "واحد گذرانده" in table and "5 واحد" in table
-    assert "پایه 3/3" in table and "اختیاری 2/22" in table
 
 
 def test_elective_requirement_comes_from_the_chart_row_in_the_database(student_app):
@@ -1186,7 +711,12 @@ def test_elective_requirement_comes_from_the_chart_row_in_the_database(student_a
     with student_app.app_context():
         db.session.get(Chart, 1).elective_units = 18
         db.session.commit()
-    assert "اختیاری 2/18" in client.get("/data").get_data(as_text=True)
+    import html as html_lib
+    import json
+
+    profile = client.get("/profile").get_data(as_text=True)
+    required = json.loads(html_lib.unescape(re.search(r"data-required='([^']+)'", profile).group(1)))
+    assert required["اختیاری"] == 18
     assert "2 از 18" in client.get("/home").get_data(as_text=True).replace("  ", " ")
 
 
@@ -1228,3 +758,19 @@ def test_reset_to_automatic_without_a_matching_chart_explains_why(student_app):
     response = client.post("/profile/chart", data={"csrf_token": csrf_token(client, "/profile"), "action": "auto"},
                            follow_redirects=True)
     assert "چارتی ثبت نشده" in response.get_data(as_text=True)
+
+
+def test_planner_lists_eligible_courses_without_groups_at_the_end_of_the_list(student_app):
+    _term_courses(student_app)
+    with student_app.app_context():
+        db.session.add(Course(code="7777777", name="بدون گروه", total_units=2,
+                              course_type="اصلی", term_number=1))
+        db.session.commit()
+    client = student_app.test_client()
+    login(client)
+    html = client.get("/planner").get_data(as_text=True)
+    assert "قابل اخذ، بدون گروه در این ترم" in html
+    tail = html[html.index("قابل اخذ، بدون گروه در این ترم"):]
+    assert "بدون گروه" in tail and "هیچ گروه درسی برای این درس در این ترم در نظر گرفته نشده است" in tail
+    assert html.index("ترم پیشنهادی 4") < html.index("قابل اخذ، بدون گروه در این ترم")
+    assert 'data-course="7777777"' not in html and 'type="radio"' not in tail.split("</section>")[0]

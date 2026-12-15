@@ -359,7 +359,8 @@
   // ---------- filters ----------
   const instructorFilter = $("instructor-filter");
   const hideConflicts = $("hide-conflicts");
-  const onlyPriority = $("only-priority");
+  const showUnavailable = $("show-unavailable");
+  const unavailableSection = $("unavailable-section");
 
   function applyFilters(chosen) {
     let hiddenGroups = 0;
@@ -393,12 +394,11 @@
       const hasChoice = col.querySelector(".offering-radio:checked")?.value;
       // only the global filters remove a whole course card; a per-course filter keeps its card
       const emptyCourse = !hasChoice && visible === 0 && (hideGlobally || (instructorFilter && instructorFilter.value));
-      const priorityHidden = onlyPriority && onlyPriority.checked && col.dataset.priority === "0";
-      col.classList.toggle("d-none", Boolean(emptyCourse || priorityHidden));
+      col.classList.toggle("d-none", Boolean(emptyCourse));
     });
-    document.querySelectorAll(".other-courses-heading").forEach((heading) => {
-      heading.classList.toggle("d-none", Boolean(onlyPriority && onlyPriority.checked));
-    });
+    if (unavailableSection) {
+      unavailableSection.classList.toggle("d-none", !(showUnavailable && showUnavailable.checked));
+    }
     const note = $("hidden-count");
     if (note) {
       note.textContent = hideConflicts && hideConflicts.checked
@@ -410,7 +410,7 @@
   function clearFilters() {
     if (instructorFilter) instructorFilter.value = "";
     if (hideConflicts) hideConflicts.checked = false;
-    if (onlyPriority) onlyPriority.checked = false;
+    if (showUnavailable) showUnavailable.checked = false;
     document.querySelectorAll(".course-hide-conflicts").forEach((box) => { box.checked = false; });
     applyFilters(selectedOfferings());
   }
@@ -425,7 +425,7 @@
     applyFilters(chosen);
   }
 
-  [instructorFilter, hideConflicts, onlyPriority].forEach((control) => {
+  [instructorFilter, hideConflicts, showUnavailable].forEach((control) => {
     if (control) control.addEventListener("change", () => applyFilters(selectedOfferings()));
   });
   const clearButton = $("clear-filters");

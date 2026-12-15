@@ -113,8 +113,6 @@ _ADDITIVE_COLUMNS = {
         "chart_id": "INTEGER",
         "is_guest": "BOOLEAN NOT NULL DEFAULT FALSE",
         "created_at": "DATETIME",
-        "transcript_at": "DATETIME",
-        "prereg_at": "DATETIME",
         "profile_at": "DATETIME",
         "last_seen_at": "DATETIME",
     },
@@ -123,9 +121,14 @@ _ADDITIVE_COLUMNS = {
 # Catalog tables that became per-chart (chart_id in the primary key). They only
 # hold what the admin uploads, so an old database is rebuilt and re-uploaded.
 _CATALOG_TABLES = (
-    "exams", "sessions", "pre_registered", "offerings", "dependencies",
+    "exams", "sessions", "offerings", "dependencies",
     "course_conditions", "course_equivalents", "course_alternatives", "courses",
 )
+
+
+# Tables of removed features (PDF import / pre-registration / saved selection).
+# They reference offerings, so they must go before a catalog is replaced.
+_LEGACY_TABLES = ("pre_registered", "pre_registered_courses", "selected_courses")
 
 
 def _add_missing_columns_for_existing_databases(app):
@@ -133,6 +136,13 @@ def _add_missing_columns_for_existing_databases(app):
     with app.app_context():
         inspector = inspect(db.engine)
         tables = set(inspector.get_table_names())
+        legacy = [name for name in _LEGACY_TABLES if name in tables]
+        if legacy:
+            with db.engine.begin() as connection:
+                for name in legacy:
+                    connection.execute(text(f"DROP TABLE IF EXISTS {name}"))
+            inspector = inspect(db.engine)
+            tables = set(inspector.get_table_names())
         if "courses" in tables and "chart_id" not in {
             column["name"] for column in inspector.get_columns("courses")
         }:

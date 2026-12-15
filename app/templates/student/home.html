@@ -21,17 +21,11 @@
   <!-- right column: steps -->
   <nav class="col-12 col-lg-3 order-1 home-steps-column" aria-label="مراحل کار">
     <div class="d-grid gap-3">
-      <a class="card border-0 text-decoration-none" href="{{ url_for('student.data_entry') }}">
-        <div class="card-body"><h2 class="h6 mb-1">۱. ورود اطلاعات</h2>
-          <p class="text-secondary small mb-0">بارگذاری کارنامه و ثبت‌نام مقدماتی از گلستان (PDF).</p></div></a>
       <a class="card border-0 text-decoration-none" href="{{ url_for('student.profile') }}">
-        <div class="card-body"><h2 class="h6 mb-1">۲. اطلاعات تحصیلی</h2>
-          <p class="text-secondary small mb-0">معدل ترم قبل و دروس گذرانده؛ قابل ویرایش دستی.</p></div></a>
-      <a class="card border-0 text-decoration-none" href="{{ url_for('student.courses') }}">
-        <div class="card-body"><h2 class="h6 mb-1">۳. دروس قابل اخذ</h2>
-          <p class="text-secondary small mb-0">درس‌هایی که پیش‌نیازشان را گذرانده‌اید و دلیل بقیه.</p></div></a>
+        <div class="card-body"><h2 class="h6 mb-1">۱. اطلاعات تحصیلی</h2>
+          <p class="text-secondary small mb-0">چارت، ترم کنونی و دروس گذرانده.</p></div></a>
       <a class="card border-0 text-decoration-none" href="{{ url_for('student.planner') }}">
-        <div class="card-body"><h2 class="h6 mb-1">۴. برنامه‌ریز</h2>
+        <div class="card-body"><h2 class="h6 mb-1">۲. برنامه‌ریز</h2>
           <p class="text-secondary small mb-0">انتخاب گروه و استاد، هشدار تداخل کلاس و امتحان.</p></div></a>
     </div>
   </nav>
@@ -97,11 +91,6 @@
           {{ skill_units }} واحد اختیاری مهارتی گذرانده‌اید؛ این درس‌ها جزو ۱۴۰ واحد نیستند و فقط روی معدل اثر دارند.
         </p>
         {% endif %}
-        {% if outside_catalog_units %}
-        <p class="small text-secondary mt-3 mb-0">
-          {{ outside_catalog_units }} واحد از کارنامه با درس‌های فهرست ترم تطبیق داده نشد (کد قدیمی بدون معادل)؛ در این آمار نیامده است.
-        </p>
-        {% endif %}
 
         {% if remaining_rows %}
         <h3 class="h6 mt-4">دروس اجباری باقی‌مانده <span class="text-secondary fw-normal">(همهٔ آن‌ها باید گذرانده شوند)</span></h3>
@@ -139,14 +128,8 @@
       <div class="card-body">
         <h2 class="h6 mb-3">وضعیت تحصیلی</h2>
         <dl class="mb-0 status-list">
-          <dt>معدل ترم قبل</dt>
-          <dd>{% if student.previous_gpa is not none %}{{ "%.2f"|format(student.previous_gpa) }}{% else %}ثبت نشده{% endif %}</dd>
-          <dt>سقف واحد مجاز</dt>
-          <dd>{{ unit_limit }} واحد</dd>
           <dt>دروس گذرانده</dt>
           <dd>{{ passed_count }} درس{% if passed_units is not none %} · {{ passed_units }} واحد{% endif %}</dd>
-          <dt>پیش‌ثبت‌نام‌شده</dt>
-          <dd>{{ prereg_count }} درس</dd>
           {% if chart %}
           <dt>چارت درسی</dt>
           <dd>{{ chart.title }}</dd>
