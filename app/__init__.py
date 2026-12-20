@@ -59,6 +59,10 @@ def create_app(config_object=None):
     with app.app_context():
         if app.config.get("AUTO_CREATE_TABLES", True):
             db.create_all()
+            _drop_single_column_prefix_unique(app)
+            from .services.majors import backfill_majors
+
+            backfill_majors()
         db.engine.dispose()
 
     app.jinja_env.globals.update(
@@ -106,11 +110,12 @@ _ADDITIVE_COLUMNS = {
     "offerings": {"gender": "VARCHAR(10)"},
     "sessions": {"kind": "VARCHAR(10)", "location": "VARCHAR(300)"},
     "exams": {"exam_type": "VARCHAR(20) DEFAULT 'پایان‌ترم'"},
-    "charts": {"elective_units": "INTEGER"},
+    "charts": {"elective_units": "INTEGER", "major_id": "INTEGER"},
     "students": {
         "current_term": "INTEGER",
         "passed_units": "INTEGER",
         "chart_id": "INTEGER",
+        "major_id": "INTEGER",
         "is_guest": "BOOLEAN NOT NULL DEFAULT FALSE",
         "created_at": "DATETIME",
         "profile_at": "DATETIME",
@@ -165,3 +170,61 @@ def _add_missing_columns_for_existing_databases(app):
                         connection.execute(
                             text(f"ALTER TABLE {table} ADD COLUMN {name} {ddl}")
                         )
+
+
+def _sqlite_prefix_unique(connection):
+    """True when the charts table still has a unique rule on entry_prefix alone."""
+    for row in connection.execute(text("PRAGMA index_list(charts)")).mappings():
+        if not row["unique"]:
+            continue
+        columns = [
+            item["name"]
+            for item in connection.execute(
+                text(f"PRAGMA index_info('{row['name']}')")
+            ).mappings()
+        ]
+        if columns == ["entry_prefix"]:
+            return True
+    return False
+
+
+def _drop_single_column_prefix_unique(app):
+    """Charts used to be unique by entry prefix alone; now it is unique per major."""
+    from .models import Chart
+
+    if "charts" not in inspect(db.engine).get_table_names():
+        return
+
+    if db.engine.dialect.name == "sqlite":
+        with db.engine.begin() as connection:
+            if not _sqlite_prefix_unique(connection):
+                return
+            app.logger.warning("Rebuilding the charts table: entry prefixes are now unique per major.")
+            # SQLite cannot drop a constraint: copy the rows into a fresh table.
+            connection.execute(text("ALTER TABLE charts RENAME TO charts_old"))
+            for row in connection.execute(text("PRAGMA index_list(charts_old)")).mappings():
+                if row["origin"] == "c":            # created with CREATE INDEX
+                    connection.execute(text(f'DROP INDEX IF EXISTS "{row["name"]}"'))
+            Chart.__table__.create(connection)
+            old_columns = {c["name"] for c in inspect(connection).get_columns("charts_old")}
+            shared = ", ".join(c.name for c in Chart.__table__.columns if c.name in old_columns)
+            connection.execute(
+                text(f"INSERT INTO charts ({shared}) SELECT {shared} FROM charts_old")
+            )
+            connection.execute(text("DROP TABLE charts_old"))
+        return
+
+    inspector = inspect(db.engine)
+    constraints = [
+        u for u in inspector.get_unique_constraints("charts")
+        if list(u["column_names"]) == ["entry_prefix"] and u.get("name")
+    ]
+    indexes = [
+        i for i in inspector.get_indexes("charts")
+        if i.get("unique") and list(i["column_names"]) == ["entry_prefix"] and i.get("name")
+    ]
+    with db.engine.begin() as connection:
+        for item in constraints:
+            connection.execute(text(f'ALTER TABLE charts DROP CONSTRAINT "{item["name"]}"'))
+        for item in indexes:
+            connection.execute(text(f'DROP INDEX "{item["name"]}"'))

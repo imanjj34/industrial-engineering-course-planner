@@ -19,5 +19,5 @@ SITE = {
     "developer_name": "ایمان مهرابی",
     "developer_email": "imanmehrabe@gmail.com",
     "developer_telegram": "@imehrabi",
-    "version": "1.1.2",
+    "version": "1.2.0",
 }

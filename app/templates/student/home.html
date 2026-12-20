@@ -3,7 +3,7 @@
 {% block title %}صفحه اصلی{% endblock %}
 {% block content %}
 <div class="mb-3">
-  <h1 class="h4 mb-1">صفحه اصلی</h1>
+  <h1 class="h4 mb-1">صفحه اصلی{% if major %} <span class="badge text-bg-secondary fw-normal fs-6 me-1">{{ major.title }}</span>{% endif %}</h1>
   <p class="text-secondary mb-0">{% if session.get('guest') %}ورود مهمان{% else %}کد دانشجویی: {{ student.student_code }}{% endif %}</p>
 </div>
 
@@ -27,6 +27,27 @@
       <a class="card border-0 text-decoration-none" href="{{ url_for('student.planner') }}">
         <div class="card-body"><h2 class="h6 mb-1">۲. برنامه‌ریز</h2>
           <p class="text-secondary small mb-0">انتخاب گروه و استاد، هشدار تداخل کلاس و امتحان.</p></div></a>
+      {% if major %}
+      <section class="card border-0" aria-labelledby="major-title">
+        <div class="card-body">
+          <h2 class="h6 mb-1" id="major-title">رشتهٔ تحصیلی</h2>
+          <p class="mb-2 fw-semibold">{{ major.title }}</p>
+          {% if majors|length > 1 %}
+          <form method="post" action="{{ url_for('student.choose_major') }}"
+                data-confirm="با تغییر رشته، دروس گذرانده و پیش‌نویس انتخاب واحد رشتهٔ فعلی پاک می‌شود. ادامه می‌دهید؟">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <label class="form-label small text-secondary" for="major_id">تغییر رشته</label>
+            <select class="form-select form-select-sm mb-2" id="major_id" name="major_id">
+              {% for item in majors %}
+              <option value="{{ item.id }}" {% if item.id == major.id %}selected{% endif %}>{{ item.title }}</option>
+              {% endfor %}
+            </select>
+            <button class="btn btn-outline-primary btn-sm w-100" type="submit">تغییر رشته</button>
+          </form>
+          {% endif %}
+        </div>
+      </section>
+      {% endif %}
     </div>
   </nav>
 
@@ -88,7 +109,7 @@
 
         {% if skill_units %}
         <p class="small text-secondary mt-3 mb-0">
-          {{ skill_units }} واحد اختیاری مهارتی گذرانده‌اید؛ این درس‌ها جزو ۱۴۰ واحد نیستند و فقط روی معدل اثر دارند.
+          {{ skill_units }} واحد اختیاری مهارتی گذرانده‌اید؛ این درس‌ها جزو واحدهای الزامی چارت نیستند و فقط روی معدل اثر دارند.
         </p>
         {% endif %}
 

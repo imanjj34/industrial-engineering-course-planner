@@ -21,6 +21,7 @@ from ...extensions import db, limiter
 from ...models import (
     Course,
     Chart,
+    Major,
     CourseAlternative,
     CourseCondition,
     CourseEquivalent,
@@ -38,6 +39,7 @@ from ...services.charts import (
     student_chart,
 )
 from ...services.course_types import TYPE_ORDER, course_type_info
+from ...services.majors import all_majors, apply_major, needs_major_choice, student_major
 from ...services.progress import degree_progress
 from ...services.rules import (
     alternative_satisfied,
@@ -113,10 +115,13 @@ def login():
                 student = Student(student_code=student_code)
                 db.session.add(student)
             student.last_seen_at = datetime.now(timezone.utc).replace(tzinfo=None)
-            if student.chart_id is None:
-                # the first three digits name the entry year, e.g. 403......
-                chart = detect_chart(student_code)
-                if chart is not None:
+            if student.major_id is None and Major.query.count() == 1:
+                apply_major(student, Major.query.first(), reset=False)
+            elif student.chart_id is None:
+                # the first three digits name the entry year, e.g. 403......;
+                # with several majors this waits until the major is chosen
+                chart = detect_chart(student_code, student.major_id)
+                if chart is not None and (student.major_id is not None or Major.query.count() == 0):
                     student.chart_id = chart.id
             db.session.commit()
             return redirect(_safe_next(request.args.get("next")) or url_for("student.home"))
@@ -145,6 +150,9 @@ def guest_login():
     session["student_code"] = code
     session["guest"] = True
     flash("به‌عنوان مهمان وارد شدید؛ اطلاعات شما موقت است و با خروج پاک می‌شود.", "info")
+    guest = db.session.get(Student, code)
+    if needs_major_choice(guest):
+        return redirect(url_for("student.home"))
     return redirect(url_for("student.profile"))
 
 
@@ -152,6 +160,9 @@ def guest_login():
 @student_required
 def home():
     student = db.session.get(Student, session["student_code"])
+    if needs_major_choice(student):
+        # first visit: the whole page is the question "which major do you study?"
+        return render_template("student/choose_major.html", majors=all_majors(), student=student)
     student_code = student.student_code
     passed_count = PassedCourse.query.filter_by(student_code=student_code).count()
     context = _student_rule_context(student)
@@ -191,6 +202,8 @@ def home():
         passed_units=context["passed_units"],
         has_catalog=bool(all_courses),
         chart=student_chart(student),
+        major=student_major(student),
+        majors=all_majors(),
         progress=progress,
         skill_units=progress["skill_passed_units"],
     )
@@ -199,6 +212,9 @@ def home():
 @student_bp.get("/profile")
 @student_required
 def profile():
+    student = db.session.get(Student, session["student_code"])
+    if needs_major_choice(student):
+        return _redirect_to_choose_major()
     return _render_profile()
 
 
@@ -241,8 +257,9 @@ def _render_profile():
         alt_group_of={code: group for group, code in context["alternatives"]},
         student=student,
         chart=chart,
-        charts=Chart.query.order_by(Chart.title).all(),
-        auto_chart=detect_chart(student.student_code),
+        charts=_charts_of_student_major(student),
+        major=student_major(student),
+        auto_chart=detect_chart(student.student_code, student.major_id),
         grouped_courses=grouped_courses,
         type_groups=type_groups,
         passed_codes=passed_codes,
@@ -254,6 +271,8 @@ def _render_profile():
 def planner():
     student_code = session["student_code"]
     student = db.session.get(Student, student_code)
+    if needs_major_choice(student):
+        return _redirect_to_choose_major()
     chart_id = _chart_id(student)
     if chart_id is None:
         return _redirect_to_choose_chart()
@@ -467,6 +486,32 @@ def planner_print():
     )
 
 
+@student_bp.post("/major")
+@student_required
+@limiter.limit("30 per minute")
+def choose_major():
+    """First choice and later change of the field of study (from the home page)."""
+    student = db.session.get(Student, session["student_code"])
+    raw = request.form.get("major_id", "")
+    major = db.session.get(Major, int(raw)) if raw.isdecimal() else None
+    if major is None:
+        flash("رشتهٔ انتخاب‌شده معتبر نیست.", "danger")
+        return redirect(url_for("student.home"))
+    previous = student.major_id
+    changed = apply_major(student, major)
+    db.session.commit()
+    if previous is None:
+        flash(f"رشتهٔ «{major.title}» انتخاب شد.", "success")
+    elif changed:
+        flash(
+            f"رشته به «{major.title}» تغییر کرد؛ دروس گذرانده و پیش‌نویس رشتهٔ قبلی پاک شد.",
+            "success",
+        )
+    if student.chart_id is None and Chart.query.filter_by(major_id=major.id).count():
+        flash("چارت (ورودی) خود را در صفحهٔ اطلاعات تحصیلی انتخاب کنید.", "warning")
+    return redirect(url_for("student.home"))
+
+
 @student_bp.post("/profile/chart")
 @student_required
 def choose_chart():
@@ -474,13 +519,15 @@ def choose_chart():
     raw = request.form.get("chart_id", "")
     if request.form.get("action") == "auto":
         # undo a manual choice: use the chart named by the first digits of the code
-        chart = detect_chart(student.student_code)
+        chart = detect_chart(student.student_code, student.major_id)
         if chart is None:
             flash("برای سه رقم اول کد دانشجویی شما چارتی ثبت نشده است.", "danger")
             return redirect(url_for("student.profile"))
     else:
         chart = db.session.get(Chart, int(raw)) if raw.isdecimal() else None
-    if chart is None:
+    if chart is None or (
+        student.major_id is not None and chart.major_id != student.major_id
+    ):
         flash("چارت انتخاب‌شده معتبر نیست.", "danger")
         return redirect(url_for("student.profile"))
     if student.chart_id != chart.id:
@@ -575,6 +622,18 @@ def _elective_units(chart):
 def _chart_id(student):
     chart = student_chart(student)
     return chart.id if chart is not None else None
+
+
+def _charts_of_student_major(student):
+    query = Chart.query.order_by(Chart.title)
+    if student.major_id is not None:
+        query = query.filter_by(major_id=student.major_id)
+    return query.all()
+
+
+def _redirect_to_choose_major():
+    flash("ابتدا رشتهٔ تحصیلی خود را در صفحهٔ اصلی انتخاب کنید.", "warning")
+    return redirect(url_for("student.home"))
 
 
 def _redirect_to_choose_chart():

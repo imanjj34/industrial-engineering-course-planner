@@ -40,6 +40,7 @@
       <thead class="thead-soft">
         <tr>
           <th scope="col">کد دانشجویی</th>
+          <th scope="col">رشته</th>
           <th scope="col">چارت</th>
           <th scope="col">ترم جاری</th>
           <th scope="col">واحد گذرانده</th>
@@ -53,6 +54,7 @@
         {% for row in student_rows %}
         <tr>
           <th scope="row"><bdi>{{ row.student.student_code }}</bdi></th>
+          <td>{{ row.major_title or "—" }}</td>
           <td>{{ row.chart_title or "—" }}</td>
           <td>{{ row.student.current_term if row.student.current_term is not none else "—" }}</td>
           <td>{{ row.student.passed_units if row.student.passed_units is not none else "—" }}</td>
@@ -66,7 +68,7 @@
           </td>
         </tr>
         {% else %}
-        <tr><td class="text-center text-secondary" colspan="8">هنوز دانشجویی در سامانه ثبت نشده است.</td></tr>
+        <tr><td class="text-center text-secondary" colspan="9">هنوز دانشجویی در سامانه ثبت نشده است.</td></tr>
         {% endfor %}
       </tbody>
     </table>

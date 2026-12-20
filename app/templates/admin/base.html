@@ -10,7 +10,9 @@
       <a class="brand" href="{{ url_for('admin.upload') }}">پنل مدیریت</a>
       {% if session.get('admin_authenticated') %}
       <div class="nav-links" id="nav-links">
+        <a href="{{ url_for('admin.majors') }}">رشته‌ها</a>
         <a href="{{ url_for('admin.upload') }}">چارت‌ها</a>
+        <a href="{{ url_for('admin.schedule') }}">برنامهٔ ارائه</a>
         <a href="{{ url_for('admin.settings') }}">تنظیمات</a>
         <a href="{{ url_for('admin.stats') }}">آمار</a>
         <form method="post" action="{{ url_for('admin.logout') }}" class="ms-lg-2">

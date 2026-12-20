@@ -3,17 +3,30 @@ from datetime import datetime
 from ..extensions import db
 
 
-class Chart(db.Model):
-    """A curriculum chart (one per entry year); each has its own Excel catalog."""
+class Major(db.Model):
+    """A field of study (رشته). Every major owns its own charts (one per entry year)."""
 
-    __tablename__ = "charts"
+    __tablename__ = "majors"
 
     id = db.Column(db.Integer, primary_key=True)
+    title = db.Column(db.String(200), nullable=False, unique=True)
+    created_at = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
+
+
+class Chart(db.Model):
+    """A curriculum chart (one per major and entry year); each has its own catalog."""
+
+    __tablename__ = "charts"
+    __table_args__ = (
+        # the same entry prefix (e.g. "403") may exist once in every major
+        db.UniqueConstraint("major_id", "entry_prefix", name="uq_chart_major_prefix"),
+    )
+
+    id = db.Column(db.Integer, primary_key=True)
+    major_id = db.Column(db.Integer, nullable=True, index=True)
     title = db.Column(db.String(200), nullable=False)
     # first three digits of the student code (e.g. "403"); used for auto-detection
-    entry_prefix = db.Column(db.String(3), unique=True, nullable=True)
-    # units of elective courses this chart requires (None = the global default, 22)
-    elective_units = db.Column(db.Integer, nullable=True)
+    entry_prefix = db.Column(db.String(3), nullable=True)
     # elective units this chart requires; empty = the app default (22)
     elective_units = db.Column(db.Integer, nullable=True)
     updated_at = db.Column(
@@ -114,6 +127,7 @@ class Student(db.Model):
     current_term = db.Column(db.Integer, nullable=True)
     passed_units = db.Column(db.Integer, nullable=True)
     chart_id = db.Column(db.Integer, nullable=True)
+    major_id = db.Column(db.Integer, nullable=True)
     is_guest = db.Column(db.Boolean, nullable=False, default=False)
     created_at = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
     # when the student last saved the profile page (UTC)

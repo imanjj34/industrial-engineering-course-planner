@@ -1,0 +1,16 @@
+{% extends "student/base.html" %}
+{% block title %}انتخاب رشته{% endblock %}
+{% block content %}
+<section class="card border-0 mx-auto" style="max-width: 640px" aria-labelledby="major-heading">
+  <div class="card-body p-4">
+    <h1 class="h4 mb-2" id="major-heading">رشتهٔ تحصیلی شما چیست؟</h1>
+    <p class="text-secondary">برای نمایش چارت و دروس درست، رشتهٔ خود را انتخاب کنید. بعداً هم می‌توانید آن را از ستون سمت راست صفحهٔ اصلی عوض کنید.</p>
+    <form method="post" action="{{ url_for('student.choose_major') }}" class="d-grid gap-2">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      {% for item in majors %}
+      <button class="btn btn-outline-primary btn-lg text-start" type="submit" name="major_id" value="{{ item.id }}">{{ item.title }}</button>
+      {% endfor %}
+    </form>
+  </div>
+</section>
+{% endblock %}
