@@ -89,22 +89,6 @@
       </section>
       <div id="chart-mobile-slot"></div>
 
-      <section class="card border-0 mb-4">
-        <div class="card-body p-4">
-          <h2 class="h5 mb-3">اطلاعات تحصیلی</h2>
-          <div class="row g-3 align-items-end">
-            <div class="col-12 col-sm-6 col-md-3">
-              <label class="form-label" for="current_term">ترم کنونی</label>
-              <input class="form-control" id="current_term" name="current_term" type="number"
-                     min="2" max="8" step="1" inputmode="numeric"
-                     value="{{ student.current_term if student.current_term is not none else '' }}">
-            </div>
-            <div class="col-12 col-md">
-              <p class="form-text mb-2">ترم کنونی باید بین ۲ تا ۸ باشد. ترم و درس‌های گذرانده‌شده در بررسی شرایط اخذ اثر دارند.</p>
-            </div>
-          </div>
-        </div>
-      </section>
       <button class="btn btn-primary btn-lg w-100" type="submit">ذخیرهٔ اطلاعات</button>
     </form>
   </div>
@@ -145,7 +129,16 @@
         </details>
       </div>
       <div id="chart-desktop-slot">
-        <section class="card border-0 mt-4" id="chart-card" aria-labelledby="chart-title">
+        <div class="d-grid gap-4 mt-4" id="side-cards">
+        <section class="card border-0" id="term-card" aria-labelledby="term-title">
+          <div class="card-body p-4">
+            <h2 class="h5 mb-3" id="term-title">ترم کنونی</h2>
+            <input class="form-control" id="current_term" name="current_term" form="profile-form"
+                   type="number" min="2" max="8" step="1" inputmode="numeric" aria-labelledby="term-title"
+                   value="{{ student.current_term if student.current_term is not none else '' }}">
+          </div>
+        </section>
+        <section class="card border-0" id="chart-card" aria-labelledby="chart-title">
           <div class="card-body p-4">
             <h2 class="h5" id="chart-title">چارت درسی{% if major %} <span class="text-secondary fw-normal fs-6">· {{ major.title }}</span>{% endif %}</h2>
             {% if not charts %}
@@ -172,7 +165,6 @@
             {% if tracks %}
             <hr>
             <h3 class="h6">گرایش</h3>
-            <p class="small text-secondary mb-2">گرایش را معمولاً در ترم ۵ انتخاب می‌کنید؛ دروس و واحدهای باقی‌ماندهٔ ترم‌های آخر به آن بستگی دارد.</p>
             <div class="d-flex flex-wrap gap-2">
               <select class="form-select w-auto" name="track_id" form="track-form" aria-label="گرایش">
                 <option value="" {% if not track %}selected{% endif %}>هنوز انتخاب نکرده‌ام</option>
@@ -186,13 +178,14 @@
             {% endif %}
           </div>
         </section>
+        </div>
       </div>
     </div>
   </aside>
 </div>
 {% if chart %}{% endif %}
 <script nonce="{{ csp_nonce() }}">
-  const chartCard = document.getElementById("chart-card");
+  const chartCard = document.getElementById("side-cards");
   const desktopChartSlot = document.getElementById("chart-desktop-slot");
   const mobileChartSlot = document.getElementById("chart-mobile-slot");
   const mobileViewport = window.matchMedia("(max-width: 991.98px)");
