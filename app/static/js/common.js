@@ -2,8 +2,16 @@
 (() => {
   // <form data-confirm="..."> and <button data-confirm="...">: ask before submitting
   document.addEventListener("submit", (event) => {
-    const message = event.target.dataset && event.target.dataset.confirm;
-    if (message && !window.confirm(message)) event.preventDefault();
+    const form = event.target;
+    const message = form.dataset && form.dataset.confirm;
+    if (!message) return;
+    // data-confirm-if-changed="field": ask only when that select moved off its initial value
+    const watched = form.dataset.confirmIfChanged;
+    if (watched) {
+      const field = form.elements[watched];
+      if (!field || field.value === field.dataset.initial) return;
+    }
+    if (!window.confirm(message)) event.preventDefault();
   });
   document.addEventListener("click", (event) => {
     const button = event.target.closest("button[data-confirm]");

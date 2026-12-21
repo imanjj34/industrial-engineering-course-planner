@@ -116,6 +116,8 @@ _ADDITIVE_COLUMNS = {
         "passed_units": "INTEGER",
         "chart_id": "INTEGER",
         "major_id": "INTEGER",
+        "gender": "VARCHAR(10)",
+        "track_id": "INTEGER",
         "is_guest": "BOOLEAN NOT NULL DEFAULT FALSE",
         "created_at": "DATETIME",
         "profile_at": "DATETIME",

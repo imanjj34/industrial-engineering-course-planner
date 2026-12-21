@@ -415,7 +415,34 @@
     applyFilters(selectedOfferings());
   }
 
+  // Courses that substitute each other (e.g. Quran / Nahj al-Balagha): once one has a
+  // group selected, the others cannot be selected and say why.
+  function syncAlternatives() {
+    const cols = [...document.querySelectorAll(".planner-course-col[data-alt]")].filter((col) => col.dataset.alt);
+    const winner = {};
+    cols.forEach((col) => {
+      const picked = col.querySelector(".offering-radio:checked");
+      if (picked && picked.value && !(col.dataset.alt in winner)) winner[col.dataset.alt] = col;
+    });
+    cols.forEach((col) => {
+      const lead = winner[col.dataset.alt];
+      const locked = Boolean(lead && lead !== col);
+      col.classList.toggle("alt-locked", locked);
+      col.querySelectorAll(".offering-radio").forEach((input) => { input.disabled = locked; });
+      const summary = col.querySelector("summary");
+      if (summary) summary.style.pointerEvents = locked ? "none" : "";
+      const note = col.querySelector(".alt-note");
+      if (note) {
+        note.classList.toggle("d-none", !locked);
+        note.textContent = locked
+          ? `جایگزین «${lead.querySelector("h3").firstChild.textContent.trim()}» است که انتخاب کرده‌اید؛ برای انتخاب این درس، آن را بردارید.`
+          : "";
+      }
+    });
+  }
+
   function refresh() {
+    syncAlternatives();
     const chosen = selectedOfferings();
     const conflicts = findConflicts(chosen);
     renderSummary(chosen, conflicts);

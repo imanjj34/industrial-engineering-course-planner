@@ -47,11 +47,18 @@ def csrf_token(client, url="/login"):
     return match.group(1).decode()
 
 
-def login(client, student_code="12345678"):
-    return client.post(
+def login(client, student_code="12345678", gender="مرد"):
+    response = client.post(
         "/login",
         data={"csrf_token": csrf_token(client), "student_code": student_code},
     )
+    # most tests are not about the first-visit questions: give the student a gender
+    with client.application.app_context():
+        student = db.session.get(Student, student_code)
+        if student is not None and student.gender is None and gender:
+            student.gender = gender
+            db.session.commit()
+    return response
 
 
 def test_student_login_validates_code_and_uses_a_fresh_secure_session(student_app):
@@ -557,6 +564,9 @@ def test_guest_mode_is_off_by_default_and_creates_a_temporary_account(student_ap
     with student_app.app_context():
         guest = Student.query.filter_by(is_guest=True).one()
         assert guest.student_code.startswith("guest-")
+    # a guest is asked for the gender first, like everybody else
+    assert client.get("/profile").location.endswith("/home")
+    client.post("/major", data={"csrf_token": csrf_token(client, "/home"), "gender": "زن"})
     assert "حالت مهمان" in client.get("/profile").get_data(as_text=True)
     client.post("/logout", data={"csrf_token": csrf_token(client, "/profile")})
     with student_app.app_context():

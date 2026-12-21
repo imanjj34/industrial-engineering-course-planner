@@ -18,7 +18,11 @@ from ..models import (
     Exam,
     Offering,
     Session,
+    Student,
+    Track,
+    TrackCourse,
 )
+from .tracks import ROLE_REQUIRED, ROLE_SPECIAL
 
 
 SHEET_COURSES = "دروس"
@@ -28,6 +32,9 @@ SHEET_EXAMS = "امتحان‌ها"
 SHEET_CONDITIONS = "شرایط‌خاص"
 SHEET_EQUIVALENTS = "معادل‌ها"
 SHEET_ALTERNATIVES = "جایگزین‌ها"
+SHEET_TRACKS = "گرایش‌ها"
+SHEET_TRACK_COURSES = "دروس گرایش‌ها"
+SHEET_SETTINGS = "تنظیمات چارت"
 _ZWNJ = "\u200c"
 
 _COLUMN_ALIASES = {
@@ -57,6 +64,18 @@ _COLUMN_ALIASES = {
     "equivalent_codes": ("کد درس معادل", "equivalent_codes", "equivalent"),
     "equivalent_name": ("نام درس معادل", "equivalent_name"),
     "alternative_group": ("نام گروه جایگزین", "alternative_group"),
+    "track_name": ("گرایش", "نام گرایش", "track", "track_name"),
+    "min_courses": ("حداقل درس تخصصی انتخابی", "درس تخصصی انتخابی", "min_courses"),
+    "min_labs": ("حداقل آزمایشگاه تخصصی انتخابی", "آزمایشگاه تخصصی انتخابی", "min_labs"),
+    "track_role": ("نقش", "نقش درس", "role"),
+}
+_TRACK_ROLES = {
+    "اصلی": ROLE_REQUIRED,
+    "اجباری": ROLE_REQUIRED,
+    "الزامی": ROLE_REQUIRED,
+    "تخصصی-انتخابی": ROLE_SPECIAL,
+    "تخصصی انتخابی": ROLE_SPECIAL,
+    "تخصصی": ROLE_SPECIAL,
 }
 _COURSE_TYPES = {
     "عمومی": "عمومی",
@@ -137,6 +156,8 @@ def import_courses_workbook(source, chart_id=None):
     conditions = _read_conditions(workbook, errors)
     equivalents = _read_equivalents(workbook, errors)
     alternatives = _read_alternatives(workbook, errors)
+    tracks, track_courses = _read_tracks(workbook, errors)
+    elective_units = _read_elective_units(workbook, errors)
     workbook.close()
 
     _validate_references(courses, dependencies, dependency_rows, errors)
@@ -156,6 +177,14 @@ def import_courses_workbook(source, chart_id=None):
         if alternative.course_code not in course_codes:
             _error(errors, SHEET_ALTERNATIVES, row_number,
                    f"کد درس {alternative.course_code} در شیت دروس وجود ندارد.")
+
+    for item, row_number in track_courses:
+        if item["course_code"] not in course_codes:
+            _error(errors, SHEET_TRACK_COURSES, row_number,
+                   f"کد درس {item['course_code']} در شیت دروس وجود ندارد.")
+        if item["track"] not in {track["name"] for track in tracks}:
+            _error(errors, SHEET_TRACK_COURSES, row_number,
+                   f"گرایش «{item['track']}» در شیت {SHEET_TRACKS} تعریف نشده است.")
 
     if errors:
         raise ExcelImportError(errors)
@@ -194,6 +223,7 @@ def import_courses_workbook(source, chart_id=None):
         db.session.add_all(condition for condition, _row in conditions)
         db.session.add_all(equivalent for equivalent, _row in equivalents)
         db.session.add_all(alternative for alternative, _row in alternatives)
+        _replace_tracks(chart_id, tracks, track_courses)
         db.session.commit()
     except Exception:
         db.session.rollback()
@@ -208,6 +238,9 @@ def import_courses_workbook(source, chart_id=None):
         "conditions": len(conditions),
         "equivalents": len(equivalents),
         "alternatives": len(alternatives),
+        "tracks": len(tracks),
+        "track_courses": len(track_courses),
+        "elective_units": elective_units,
         "warnings": tuple(warnings),
     }
 
@@ -511,6 +544,108 @@ def _read_alternatives(workbook, errors):
                 (CourseAlternative(group_name=group_name, course_code=code), row_number)
             )
     return result
+
+
+def _read_elective_units(workbook, errors):
+    """Optional «تنظیمات چارت» sheet: row «واحد اختیاری لازم» | number."""
+    if SHEET_SETTINGS not in workbook.sheetnames:
+        return None
+    for row in list(workbook[SHEET_SETTINGS].iter_rows(values_only=True))[1:]:
+        if row and _text(row[0]) == "واحد اختیاری لازم":
+            number = _whole_number(row[1] if len(row) > 1 else None)
+            if number is None or number < 0:
+                _error(errors, SHEET_SETTINGS, 2, "«واحد اختیاری لازم» باید عدد صحیح ۰ یا بیشتر باشد.")
+                return None
+            return number
+    return None
+
+
+def _read_tracks(workbook, errors):
+    """Optional sheets: the tracks of the chart and what each course is in each track."""
+    if SHEET_TRACKS not in workbook.sheetnames:
+        return [], []
+    tracks, seen = [], set()
+    for row_number, values in _read_rows(workbook[SHEET_TRACKS], ("track_name",), errors):
+        name = _text(values.get("track_name"))
+        if not name:
+            _error(errors, SHEET_TRACKS, row_number, "نام گرایش الزامی است.")
+        elif name in seen:
+            _error(errors, SHEET_TRACKS, row_number, f"گرایش «{name}» تکراری است.")
+        else:
+            seen.add(name)
+            counts = []
+            for field in ("min_courses", "min_labs"):
+                raw = values.get(field)
+                number = 0 if raw in (None, "") else _whole_number(raw)
+                if number is None or number < 0:
+                    _error(errors, SHEET_TRACKS, row_number, "تعداد حداقل باید عدد صحیح ۰ یا بیشتر باشد.")
+                    number = 0
+                counts.append(number)
+            tracks.append(
+                {"name": name[:100], "min_courses": counts[0], "min_labs": counts[1],
+                 "note": _text(values.get("note")) or None}
+            )
+    items = []
+    if SHEET_TRACK_COURSES in workbook.sheetnames:
+        rows = _read_rows(
+            workbook[SHEET_TRACK_COURSES], ("course_code", "track_name", "track_role"), errors
+        )
+        used = set()
+        for row_number, values in rows:
+            code = _normalize_code(values.get("course_code"))
+            name = _text(values.get("track_name"))
+            role = _TRACK_ROLES.get(_text(values.get("track_role")).replace(_ZWNJ, "-").replace(" ", "-")) \
+                or _TRACK_ROLES.get(_text(values.get("track_role")))
+            raw_term = values.get("term_number")
+            term = None if raw_term in (None, "") else _whole_number(raw_term)
+            if code is None:
+                _error(errors, SHEET_TRACK_COURSES, row_number, "کد درس باید دقیقاً ۷ رقم باشد.")
+            elif role is None:
+                _error(errors, SHEET_TRACK_COURSES, row_number,
+                       "نقش باید «اصلی» یا «تخصصی انتخابی» باشد.")
+            elif raw_term not in (None, "") and (term is None or term < 1):
+                _error(errors, SHEET_TRACK_COURSES, row_number, "ترم باید عدد صحیح بزرگ‌تر از صفر باشد.")
+            elif (name, code) in used:
+                _error(errors, SHEET_TRACK_COURSES, row_number,
+                       f"درس {code} برای گرایش «{name}» تکراری است.")
+            else:
+                used.add((name, code))
+                items.append(
+                    ({"track": name, "course_code": code, "role": role, "term_number": term}, row_number)
+                )
+    return tracks, items
+
+
+def _replace_tracks(chart_id, tracks, track_courses):
+    """Tracks are matched by name so students keep their track after a new upload."""
+    TrackCourse.query.filter_by(chart_id=chart_id).delete(synchronize_session=False)
+    existing = {item.name: item for item in Track.query.filter_by(chart_id=chart_id)}
+    wanted = {track["name"] for track in tracks}
+    for name, track in existing.items():
+        if name not in wanted:
+            Student.query.filter_by(track_id=track.id).update({"track_id": None})
+            db.session.delete(track)
+    by_name = {}
+    for data in tracks:
+        track = existing.get(data["name"])
+        if track is None:
+            track = Track(chart_id=chart_id, name=data["name"])
+            db.session.add(track)
+        track.min_courses = data["min_courses"]
+        track.min_labs = data["min_labs"]
+        track.note = data["note"]
+        by_name[data["name"]] = track
+    db.session.flush()
+    for item, _row in track_courses:
+        db.session.add(
+            TrackCourse(
+                chart_id=chart_id,
+                track_id=by_name[item["track"]].id,
+                course_code=item["course_code"],
+                role=item["role"],
+                term_number=item["term_number"],
+            )
+        )
 
 
 def _canonical_day(value):

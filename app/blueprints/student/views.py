@@ -39,7 +39,17 @@ from ...services.charts import (
     student_chart,
 )
 from ...services.course_types import TYPE_ORDER, course_type_info
-from ...services.majors import all_majors, apply_major, needs_major_choice, student_major
+from ...services.tracks import chart_tracks, spec_requirement, student_courses, student_track
+from ...services.majors import (
+    GENDERS,
+    all_majors,
+    apply_major,
+    gender_allows,
+    needs_major_choice,
+    needs_setup,
+    offering_gender,
+    student_major,
+)
 from ...services.progress import degree_progress
 from ...services.rules import (
     alternative_satisfied,
@@ -151,7 +161,7 @@ def guest_login():
     session["guest"] = True
     flash("به‌عنوان مهمان وارد شدید؛ اطلاعات شما موقت است و با خروج پاک می‌شود.", "info")
     guest = db.session.get(Student, code)
-    if needs_major_choice(guest):
+    if needs_setup(guest):
         return redirect(url_for("student.home"))
     return redirect(url_for("student.profile"))
 
@@ -160,20 +170,28 @@ def guest_login():
 @student_required
 def home():
     student = db.session.get(Student, session["student_code"])
-    if needs_major_choice(student):
-        # first visit: the whole page is the question "which major do you study?"
-        return render_template("student/choose_major.html", majors=all_majors(), student=student)
+    if needs_setup(student):
+        # first visit: the whole page is the question "major and gender?"
+        return render_template(
+            "student/choose_major.html",
+            majors=all_majors(),
+            need_major=needs_major_choice(student),
+            student=student,
+        )
     student_code = student.student_code
     passed_count = PassedCourse.query.filter_by(student_code=student_code).count()
     context = _student_rule_context(student)
     chart_id = context["chart_id"]
     chart = student_chart(student)
-    all_courses = Course.query.filter_by(chart_id=chart_id).all()
+    all_courses = student_courses(student, chart_id)
+    tracks = chart_tracks(chart_id)
+    track = student_track(student, chart_id)
     progress = degree_progress(
         all_courses,
         context["passed"],
         context["alternatives"],
         _elective_units(chart),
+        spec_requirement(track),
     )
     remaining_rows = [
         {
@@ -204,6 +222,9 @@ def home():
         chart=student_chart(student),
         major=student_major(student),
         majors=all_majors(),
+        genders=GENDERS,
+        tracks=tracks,
+        track=track,
         progress=progress,
         skill_units=progress["skill_passed_units"],
     )
@@ -213,7 +234,7 @@ def home():
 @student_required
 def profile():
     student = db.session.get(Student, session["student_code"])
-    if needs_major_choice(student):
+    if needs_setup(student):
         return _redirect_to_choose_major()
     return _render_profile()
 
@@ -221,9 +242,11 @@ def profile():
 def _render_profile():
     student = db.session.get(Student, session["student_code"])
     chart = student_chart(student)
-    courses = Course.query.filter_by(chart_id=chart.id if chart else None).order_by(
-        Course.term_number.is_(None), Course.term_number, Course.name
-    ).all()
+    courses = sorted(
+        student_courses(student, chart.id if chart else None),
+        key=lambda item: (item.term_number is None, item.term_number or 0, item.name),
+    )
+    track = student_track(student, chart.id if chart else None)
     grouped_courses = {}
     for course in courses:
         grouped_courses.setdefault(course.term_number, []).append(course)
@@ -247,9 +270,14 @@ def _render_profile():
         set(),
         context["alternatives"],
         _elective_units(chart),
+        spec_requirement(track),
     )
     side_totals = {item["type"]: item["required_units"] for item in required["categories"]}
     side_totals["اختیاری"] = required["elective"]["required_units"]
+    if required["spec"]:
+        side_totals["تخصصی-انتخابی"] = required["spec"]["required_units"]
+        side_totals["spec_course_units"] = required["spec"]["course_units"]
+        side_totals["spec_lab_units"] = required["spec"]["lab_units"]
     side_totals["total"] = required["required_total"]
     return render_template(
         "student/profile.html",
@@ -259,6 +287,8 @@ def _render_profile():
         chart=chart,
         charts=_charts_of_student_major(student),
         major=student_major(student),
+        tracks=chart_tracks(chart.id if chart else None),
+        track=track,
         auto_chart=detect_chart(student.student_code, student.major_id),
         grouped_courses=grouped_courses,
         type_groups=type_groups,
@@ -271,12 +301,12 @@ def _render_profile():
 def planner():
     student_code = session["student_code"]
     student = db.session.get(Student, student_code)
-    if needs_major_choice(student):
+    if needs_setup(student):
         return _redirect_to_choose_major()
     chart_id = _chart_id(student)
     if chart_id is None:
         return _redirect_to_choose_chart()
-    all_courses = Course.query.filter_by(chart_id=chart_id).order_by(Course.name).all()
+    all_courses = sorted(student_courses(student, chart_id), key=lambda item: item.name)
     dependencies = Dependency.query.filter_by(chart_id=chart_id).all()
     context = _student_rule_context(student)
     passed_codes = context["passed"]
@@ -302,10 +332,28 @@ def planner():
             item[0].name,
         ),
     )
+    draft = (
+        DraftPlan.query.filter_by(student_code=student_code)
+        .order_by(DraftPlan.updated_at.desc(), DraftPlan.id.desc())
+        .first()
+    )
+    saved_data = draft.plan_data if draft and isinstance(draft.plan_data, dict) else {}
+    saved_ids = {
+        item
+        for item in saved_data.get("offering_ids", [])
+        if isinstance(item, int) and not isinstance(item, bool)
+    }
     offerings = Offering.query.filter(
         Offering.chart_id == chart_id,
         Offering.course_code.in_(eligible_by_code or {"__none__"}),
     ).order_by(Offering.course_code, Offering.group_number).all()
+    # groups meant for the other gender are hidden; one the student already chose stays
+    # visible (with a warning) so nothing is dropped behind their back
+    offerings = [
+        offering
+        for offering in offerings
+        if gender_allows(offering.gender, student.gender) or offering.id in saved_ids
+    ]
     courses_by_code = {course.code: course for course in all_courses}
     offering_data = {
         offering.id: _planner_offering_data(
@@ -334,12 +382,6 @@ def planner():
         ),
     )
 
-    draft = (
-        DraftPlan.query.filter_by(student_code=student_code)
-        .order_by(DraftPlan.updated_at.desc(), DraftPlan.id.desc())
-        .first()
-    )
-    saved_data = draft.plan_data if draft and isinstance(draft.plan_data, dict) else {}
     selected_ids = _valid_saved_offering_ids(
         saved_data.get("offering_ids", []), offering_data
     )
@@ -347,6 +389,16 @@ def planner():
         saved_data.get("preferred_instructors", {}),
         instructors_by_course,
     )
+    if request.method == "GET":
+        for offering_id in selected_ids:
+            item = offering_data[offering_id]
+            if not gender_allows(item["gender"], student.gender):
+                flash(
+                    f"گروه {item['group_number']} درس «{item['course_name']}» مخصوص "
+                    f"{'آقایان' if item['gender'] == 'مرد' else 'بانوان'} است و با جنسیت ثبت‌شدهٔ شما "
+                    "نمی‌خواند؛ گروه دیگری انتخاب کنید یا آن را حذف کنید.",
+                    "warning",
+                )
 
     if request.method == "POST":
         selection, preferences = _read_planner_submission(
@@ -433,9 +485,7 @@ def planner_print():
     )
     saved_data = draft.plan_data if draft and isinstance(draft.plan_data, dict) else {}
     student = db.session.get(Student, student_code)
-    offering_data = _load_student_offerings(
-        saved_data.get("offering_ids", []), _chart_id(student)
-    )
+    offering_data = _load_student_offerings(saved_data.get("offering_ids", []), student)
     selected_ids = _valid_saved_offering_ids(
         saved_data.get("offering_ids", []), offering_data
     )
@@ -490,26 +540,73 @@ def planner_print():
 @student_required
 @limiter.limit("30 per minute")
 def choose_major():
-    """First choice and later change of the field of study (from the home page)."""
+    """Major and gender: asked together on the first visit, editable later from the home page."""
     student = db.session.get(Student, session["student_code"])
-    raw = request.form.get("major_id", "")
-    major = db.session.get(Major, int(raw)) if raw.isdecimal() else None
-    if major is None:
+    raw_major = (request.form.get("major_id") or "").strip()
+    raw_gender = (request.form.get("gender") or "").strip()
+
+    major = db.session.get(Major, int(raw_major)) if raw_major.isdecimal() else None
+    if raw_major and major is None:
         flash("رشتهٔ انتخاب‌شده معتبر نیست.", "danger")
         return redirect(url_for("student.home"))
-    previous = student.major_id
-    changed = apply_major(student, major)
+    if major is None and needs_major_choice(student):
+        flash("رشتهٔ خود را انتخاب کنید.", "danger")
+        return redirect(url_for("student.home"))
+    if raw_gender and raw_gender not in GENDERS:
+        flash("جنسیت انتخاب‌شده معتبر نیست.", "danger")
+        return redirect(url_for("student.home"))
+    if not raw_gender and student.gender is None:
+        flash("جنسیت خود را انتخاب کنید.", "danger")
+        return redirect(url_for("student.home"))
+
+    first_time = student.major_id is None or student.gender is None
+    previous_major = student.major_id
+    changed = False
+    if major is not None:
+        changed = apply_major(student, major)
+    if raw_gender:
+        student.gender = raw_gender
     db.session.commit()
-    if previous is None:
-        flash(f"رشتهٔ «{major.title}» انتخاب شد.", "success")
-    elif changed:
+
+    if changed:
         flash(
             f"رشته به «{major.title}» تغییر کرد؛ دروس گذرانده و پیش‌نویس رشتهٔ قبلی پاک شد.",
             "success",
         )
-    if student.chart_id is None and Chart.query.filter_by(major_id=major.id).count():
+    elif first_time:
+        flash("اطلاعات شما ثبت شد.", "success")
+    else:
+        flash("تغییرات ذخیره شد.", "success")
+    if (
+        previous_major != student.major_id
+        and student.chart_id is None
+        and Chart.query.filter_by(major_id=student.major_id).count()
+    ):
         flash("چارت (ورودی) خود را در صفحهٔ اطلاعات تحصیلی انتخاب کنید.", "warning")
     return redirect(url_for("student.home"))
+
+
+@student_bp.post("/track")
+@student_required
+@limiter.limit("30 per minute")
+def choose_track():
+    """Pick (or clear) the track; it decides which courses are required in the last terms."""
+    student = db.session.get(Student, session["student_code"])
+    chart = student_chart(student)
+    back = "student.profile" if request.form.get("back") == "profile" else "student.home"
+    tracks = {str(item.id): item for item in chart_tracks(chart.id if chart else None)}
+    raw = (request.form.get("track_id") or "").strip()
+    if raw and raw not in tracks:
+        flash("گرایش انتخاب‌شده برای چارت شما معتبر نیست.", "danger")
+        return redirect(url_for(back))
+    student.track_id = tracks[raw].id if raw else None
+    db.session.commit()
+    flash(
+        f"گرایش «{tracks[raw].name}» انتخاب شد؛ دروس و واحدهای باقی‌مانده بر همین اساس حساب می‌شود."
+        if raw else "انتخاب گرایش برداشته شد.",
+        "success",
+    )
+    return redirect(url_for(back))
 
 
 @student_bp.post("/profile/chart")
@@ -532,6 +629,7 @@ def choose_chart():
         return redirect(url_for("student.profile"))
     if student.chart_id != chart.id:
         student.chart_id = chart.id
+        student.track_id = None            # tracks belong to one chart
         # drafts belong to the previous chart's catalog
         for model in (DraftPlan,):
             model.query.filter_by(student_code=student.student_code).delete(
@@ -554,7 +652,7 @@ def save_profile():
 
     course_codes = set(request.form.getlist("passed_course_codes"))
     chart_id = _chart_id(student)
-    catalog_courses = Course.query.filter_by(chart_id=chart_id).all()
+    catalog_courses = student_courses(student, chart_id)
     known_codes = {
         code
         for (code,) in db.session.query(Course.code).filter(
@@ -632,7 +730,7 @@ def _charts_of_student_major(student):
 
 
 def _redirect_to_choose_major():
-    flash("ابتدا رشتهٔ تحصیلی خود را در صفحهٔ اصلی انتخاب کنید.", "warning")
+    flash("ابتدا رشته و جنسیت خود را در صفحهٔ اصلی ثبت کنید.", "warning")
     return redirect(url_for("student.home"))
 
 
@@ -735,6 +833,7 @@ def _planner_offering_data(offering, course):
         "total_units": course.total_units,
         "group_number": offering.group_number,
         "instructor": offering.instructor,
+        "gender": offering_gender(offering.gender),
         "sessions": [
             {
                 "day": item.day,
@@ -806,10 +905,9 @@ def _valid_saved_preferences(raw_preferences, instructors_by_course):
     }
 
 
-def _load_student_offerings(raw_ids, chart_id):
-    all_courses = {
-        course.code: course for course in Course.query.filter_by(chart_id=chart_id)
-    }
+def _load_student_offerings(raw_ids, student):
+    chart_id = _chart_id(student)
+    all_courses = {course.code: course for course in student_courses(student, chart_id)}
     if not isinstance(raw_ids, list):
         return {}
     ids = [value for value in raw_ids if isinstance(value, int) and not isinstance(value, bool)]
@@ -854,10 +952,15 @@ def _render_planner(
         term_groups.setdefault(items[0]["term_number"], []).append((code, items))
     planner_data = _planner_json(offerings_by_course, selected_ids, unit_limit)
     planner_data["autosave_ms"] = autosave_seconds() * 1000
+    alt_group_of = {
+        code: group for group, code in _student_rule_context(student)["alternatives"]
+    }
     return (
         render_template(
             template,
             offerings_by_course=offerings_by_course,
+            alt_group_of=alt_group_of,
+            student_gender=student.gender,
             term_groups=term_groups,
             unavailable=unavailable,
             unoffered=unoffered,

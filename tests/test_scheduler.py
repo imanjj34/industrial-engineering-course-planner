@@ -113,10 +113,16 @@ def _csrf_token(client):
 
 
 def _login(client):
+    from app.models import Student
+
     client.post(
         "/login",
         data={"csrf_token": _csrf_token(client), "student_code": "12345678"},
     )
+    with client.application.app_context():          # skip the first-visit questions
+        student = db.session.get(Student, "12345678")
+        student.gender = "مرد"
+        db.session.commit()
 
 
 def test_planner_saves_groups_and_preferences_even_with_conflict_warnings(scheduler_app):

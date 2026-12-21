@@ -70,6 +70,7 @@ a { color: var(--app-link); }
 .type-general { --tc: var(--type-general); --tb: var(--type-general-bg); }
 .type-elective { --tc: var(--type-elective); --tb: var(--type-elective-bg); }
 .type-skill { --tc: var(--type-skill); --tb: var(--type-skill-bg); }
+.type-spec { --tc: var(--type-spec); --tb: var(--type-spec-bg); }
 .type-internship { --tc: var(--type-internship); --tb: var(--type-internship-bg); }
 .type-unknown { --tc: var(--type-unknown); --tb: var(--type-unknown-bg); }
 .type-badge { background: var(--tb); color: var(--tc); border: 1px solid var(--tc); font-weight: 500; }
@@ -155,3 +156,9 @@ details[open] > *:not(summary) { max-height: 100vh; }
   .tl-label { flex-basis: 4.2rem; font-size: .8rem; }
 }
 .unoffered { opacity: .85; border-style: dashed !important; }
+
+/* substitute courses: the ones that can no longer be chosen */
+.alt-locked { opacity: .55; filter: grayscale(.6); }
+.alt-locked .alt-note { opacity: 1; }
+.planner-course-col.alt-locked > section { pointer-events: none; }
+.course-card.alt-locked { cursor: not-allowed; }

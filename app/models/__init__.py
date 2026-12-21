@@ -56,6 +56,41 @@ class Course(db.Model):
     note = db.Column(db.Text, nullable=True)
 
 
+class Track(db.Model):
+    """A track (گرایش) of a chart: the common terms are shared, the last terms differ."""
+
+    __tablename__ = "tracks"
+    __table_args__ = (db.UniqueConstraint("chart_id", "name", name="uq_track_chart_name"),)
+
+    id = db.Column(db.Integer, primary_key=True)
+    chart_id = db.Column(db.Integer, nullable=False, index=True)
+    name = db.Column(db.String(100), nullable=False)
+    # minimum number of specialised electives (تخصصی انتخابی) the track needs
+    min_courses = db.Column(db.Integer, nullable=False, default=0)
+    min_labs = db.Column(db.Integer, nullable=False, default=0)
+    note = db.Column(db.Text, nullable=True)
+
+
+class TrackCourse(db.Model):
+    """What a course is for one track: required (اصلی) or a specialised elective.
+
+    Courses without a row for the student's track keep the type of the courses sheet
+    (for track courses that is the free elective, اختیاری).
+    """
+
+    __tablename__ = "track_courses"
+    __table_args__ = (
+        db.UniqueConstraint("track_id", "course_code", name="uq_track_course"),
+    )
+
+    id = db.Column(db.Integer, primary_key=True)
+    chart_id = db.Column(db.Integer, nullable=False, index=True)
+    track_id = db.Column(db.Integer, nullable=False, index=True)
+    course_code = db.Column(db.String(7), nullable=False)
+    role = db.Column(db.String(20), nullable=False)
+    term_number = db.Column(db.Integer, nullable=True)
+
+
 class Dependency(db.Model):
     __tablename__ = "dependencies"
     __table_args__ = (
@@ -128,6 +163,10 @@ class Student(db.Model):
     passed_units = db.Column(db.Integer, nullable=True)
     chart_id = db.Column(db.Integer, nullable=True)
     major_id = db.Column(db.Integer, nullable=True)
+    # "مرد" | "زن": decides which gender-specific groups the planner shows
+    gender = db.Column(db.String(10), nullable=True)
+    # گرایش (track) inside the chart, chosen around term 5; None while undecided
+    track_id = db.Column(db.Integer, nullable=True)
     is_guest = db.Column(db.Boolean, nullable=False, default=False)
     created_at = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
     # when the student last saved the profile page (UTC)

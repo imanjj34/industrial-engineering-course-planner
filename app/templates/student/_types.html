@@ -27,6 +27,7 @@
     <input class="form-check-input mt-1 course-checkbox" type="checkbox"
            name="passed_course_codes" value="{{ course.code }}"
            data-units="{{ course.total_units }}" data-type="{{ course.course_type }}"
+           data-lab="{{ '1' if course.is_lab else '' }}"
            data-alt="{{ alt_group_of.get(course.code, '') }}"
            {% if checked %}checked{% endif %} {% if disabled %}disabled{% endif %}>
     <span>

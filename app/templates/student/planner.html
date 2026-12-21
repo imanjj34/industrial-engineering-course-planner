@@ -3,21 +3,25 @@
 {% block title %}برنامه‌ریز انتخاب واحد{% endblock %}
 {% block main_class %}container-fluid px-lg-4{% endblock %}
 {% block content %}
+{% macro gender_badge(offering) -%}
+{% if offering.gender %}<span class="badge badge-soft {% if student_gender and offering.gender != student_gender %}text-bg-warning{% endif %}">مخصوص {{ 'آقایان' if offering.gender == 'مرد' else 'بانوان' }}</span>{% endif %}
+{%- endmacro %}
 {% macro course_card(course_code, course_offerings) %}
 {% set course = course_offerings[0] %}
 {% set info = course_type_info(course.course_type) %}
 {% set chosen = (course_offerings|selectattr("id", "in", selected_ids)|list)|first %}
-<div class="col-12 col-md-6 col-xl-12 col-xxl-6 planner-course-col" data-course="{{ course_code }}">
+<div class="col-12 col-md-6 col-xl-12 col-xxl-6 planner-course-col" data-course="{{ course_code }}" data-alt="{{ alt_group_of.get(course_code, '') }}">
   <section class="border rounded-3 p-3 h-100 planner-course type-card type-{{ info.css }}">
     <h3 class="h6 mb-1">{{ course.course_name }} {{ types.badge(course.course_type) }}</h3>
     <div class="small text-secondary mb-2">{{ course.course_code }} · {{ course.total_units }} واحد
       {% if course.term_number %}· ترم پیشنهادی {{ course.term_number }}{% endif %}</div>
+    <div class="small alt-note d-none" role="status"></div>
 
     {% if course_offerings|length == 1 %}
     {% set offering = course_offerings[0] %}
     <div class="single-group offering-choice" data-instructor="{{ offering.instructor }}" data-offering="{{ offering.id }}">
       <div class="single-text">
-        <strong>فقط یک گروه: گروه {{ offering.group_number }}</strong> · {{ offering.instructor }}
+        <strong>فقط یک گروه: گروه {{ offering.group_number }}</strong> · {{ offering.instructor }} {{ gender_badge(offering) }}
         <span class="d-block small text-secondary">
           {% for class_session in offering.sessions %}<span class="text-nowrap">{{ class_session.day }} {{ class_session.start_time.strftime("%H:%M") }} تا {{ class_session.end_time.strftime("%H:%M") }}{% if class_session.week_parity %} ({{ display_parity(class_session.week_parity) }}){% endif %}</span>{% if not loop.last %}، {% endif %}{% else %}زمان کلاس ثبت نشده{% endfor %}
         </span>
@@ -36,7 +40,7 @@
       <summary class="p-2 menu-summary">
         <span class="menu-text">
         {% if chosen %}
-        <strong>گروه {{ chosen.group_number }}</strong> · {{ chosen.instructor }}
+        <strong>گروه {{ chosen.group_number }}</strong> · {{ chosen.instructor }} {{ gender_badge(chosen) }}
         <span class="d-block small text-secondary">
           {% for class_session in chosen.sessions %}<span class="text-nowrap">{{ class_session.day }} {{ class_session.start_time.strftime("%H:%M") }} تا {{ class_session.end_time.strftime("%H:%M") }}{% if class_session.week_parity %} ({{ display_parity(class_session.week_parity) }}){% endif %}</span>{% if not loop.last %}، {% endif %}{% else %}زمان کلاس ثبت نشده{% endfor %}
         </span>
@@ -60,7 +64,7 @@
           <input class="form-check-input offering-radio" type="radio" name="offering_{{ course_code }}"
                  value="{{ offering.id }}" {% if offering.id in selected_ids %}checked{% endif %}>
           <span class="form-check-label">
-            <strong>گروه {{ offering.group_number }}</strong> · {{ offering.instructor }}
+            <strong>گروه {{ offering.group_number }}</strong> · {{ offering.instructor }} {{ gender_badge(offering) }}
             {% if offering.sessions %}
             <span class="d-block small text-secondary">
               {% for class_session in offering.sessions %}

@@ -259,37 +259,37 @@ def test_first_visit_asks_for_the_major_and_picks_the_chart_by_entry_code(two_ma
     client = two_majors.test_client()
     student_login(client, "40412345")
     home = client.get("/home").get_data(as_text=True)
-    assert "رشتهٔ تحصیلی شما چیست" in home
+    assert "رشته و جنسیت شما" in home
     with two_majors.app_context():
         assert db.session.get(Student, "40412345").chart_id is None   # waits for the major
     # the other pages send the student back to the question
     assert client.get("/planner").location.endswith("/home")
     assert client.get("/profile").location.endswith("/home")
 
-    client.post("/major", data={"csrf_token": token(client, "/home"), "major_id": "2"})
+    client.post("/major", data={"csrf_token": token(client, "/home"), "major_id": "2", "gender": "زن"})
     with two_majors.app_context():
         student = db.session.get(Student, "40412345")
         assert (student.major_id, student.chart_id) == (2, 3)          # 404 → کامپیوتر ۱۴۰۴
     home = client.get("/home").get_data(as_text=True)
-    assert "رشتهٔ تحصیلی شما چیست" not in home and "تغییر رشته" in home
+    assert "رشته و جنسیت شما" not in home and "ذخیره تغییرات" in home
 
 
 def test_changing_major_resets_the_old_catalog_data(two_majors):
     client = two_majors.test_client()
     student_login(client, "40312345")
-    client.post("/major", data={"csrf_token": token(client, "/home"), "major_id": "1"})
+    client.post("/major", data={"csrf_token": token(client, "/home"), "major_id": "1", "gender": "مرد"})
     with two_majors.app_context():
         db.session.add(PassedCourse(student_code="40312345", course_code="1400001"))
         db.session.add(DraftPlan(student_code="40312345", plan_data={"offering_ids": [1]}))
         db.session.commit()
 
-    client.post("/major", data={"csrf_token": token(client, "/home"), "major_id": "2"})
+    client.post("/major", data={"csrf_token": token(client, "/home"), "major_id": "2", "gender": "مرد"})
     with two_majors.app_context():
         student = db.session.get(Student, "40312345")
         assert (student.major_id, student.chart_id) == (2, 2)
         assert PassedCourse.query.count() == DraftPlan.query.count() == 0
     # an unknown major is refused
-    client.post("/major", data={"csrf_token": token(client, "/home"), "major_id": "99"})
+    client.post("/major", data={"csrf_token": token(client, "/home"), "major_id": "99", "gender": "مرد"})
     with two_majors.app_context():
         assert db.session.get(Student, "40312345").major_id == 2
 
@@ -297,7 +297,7 @@ def test_changing_major_resets_the_old_catalog_data(two_majors):
 def test_profile_only_offers_charts_of_the_students_major(two_majors):
     client = two_majors.test_client()
     student_login(client, "99912345")
-    client.post("/major", data={"csrf_token": token(client, "/home"), "major_id": "2"})
+    client.post("/major", data={"csrf_token": token(client, "/home"), "major_id": "2", "gender": "زن"})
     page = client.get("/profile").get_data(as_text=True)
     assert "کامپیوتر ۱۴۰۳" in page and "کامپیوتر ۱۴۰۴" in page and "صنایع ۱۴۰۳" not in page
     other = client.post("/profile/chart", data={"csrf_token": token(client, "/profile"),
@@ -313,10 +313,12 @@ def test_single_major_site_does_not_ask(app):
     client = app.test_client()
     student_login(client, "40312345")
     page = client.get("/home").get_data(as_text=True)
-    assert "رشتهٔ تحصیلی شما چیست" not in page and "صنایع" in page
+    assert "رشتهٔ تحصیلی" not in page and "جنسیت شما" in page      # only the gender is asked
     with app.app_context():
         student = db.session.get(Student, "40312345")
         assert (student.major_id, student.chart_id) == (1, 1)
+    client.post("/major", data={"csrf_token": token(client, "/home"), "gender": "زن"})
+    assert "جنسیت شما" not in client.get("/home").get_data(as_text=True)
 
 
 # --------------------------------------------------------------- migration ---
@@ -353,3 +355,99 @@ def test_old_database_is_migrated_to_majors(tmp_path):
         db.session.rollback()
         db.session.remove()
         db.engine.dispose()
+
+
+# ------------------------------------------------- gender & substitute courses ---
+def test_setup_needs_both_major_and_gender_in_one_submit(two_majors):
+    client = two_majors.test_client()
+    student_login(client, "40312345")
+    page = client.get("/home").get_data(as_text=True)
+    assert 'name="major_id"' in page and 'name="gender"' in page
+    t = token(client, "/home")
+    for data in ({"gender": "مرد"}, {"major_id": "1"}, {"major_id": "1", "gender": "x"}):
+        client.post("/major", data={"csrf_token": t, **data})
+        with two_majors.app_context():
+            student = db.session.get(Student, "40312345")
+            assert student.major_id is None and student.gender is None   # nothing half-saved
+    client.post("/major", data={"csrf_token": t, "major_id": "1", "gender": "زن"})
+    with two_majors.app_context():
+        student = db.session.get(Student, "40312345")
+        assert (student.major_id, student.gender) == (1, "زن")
+
+
+def _planner_site(app):
+    with app.app_context():
+        db.session.add(Chart(id=1, title="چارت", entry_prefix="403"))
+        db.session.add(Course(chart_id=1, code="1000001", name="تربیت بدنی", total_units=1,
+                              course_type="عمومی", term_number=1))
+        for number, gender in (("01", "مرد"), ("02", "زن"), ("03", "مختلط")):
+            offering = Offering(chart_id=1, course_code="1000001", group_number=number,
+                                instructor=f"استاد {number}", gender=gender)
+            db.session.add(offering)
+            offering.sessions.append(Session(day="شنبه", start_time=time(8), end_time=time(10),
+                                             kind="نظری"))
+        db.session.commit()
+
+
+def test_planner_hides_groups_of_the_other_gender_and_follows_a_change(app):
+    _planner_site(app)
+    client = app.test_client()
+    student_login(client, "40312345")
+    client.post("/major", data={"csrf_token": token(client, "/home"), "gender": "زن"})
+    page = client.get("/planner").get_data(as_text=True)
+    assert "استاد 02" in page and "استاد 03" in page and "استاد 01" not in page
+    assert "مخصوص بانوان" in page
+
+    client.post("/major", data={"csrf_token": token(client, "/home"), "gender": "مرد"})
+    page = client.get("/planner").get_data(as_text=True)
+    assert "استاد 01" in page and "استاد 03" in page and "استاد 02" not in page
+
+
+def test_a_group_already_chosen_stays_visible_with_a_warning_after_a_gender_change(app):
+    _planner_site(app)
+    client = app.test_client()
+    student_login(client, "40312345")
+    client.post("/major", data={"csrf_token": token(client, "/home"), "gender": "مرد"})
+    with app.app_context():
+        group = Offering.query.filter_by(group_number="01").one().id
+        db.session.add(DraftPlan(student_code="40312345", name="x",
+                                 plan_data={"offering_ids": [group], "preferred_instructors": {}}))
+        db.session.commit()
+    client.post("/major", data={"csrf_token": token(client, "/home"), "gender": "زن"})
+    page = client.get("/planner").get_data(as_text=True)
+    assert "مخصوص آقایان است و با جنسیت" in page                  # warned, not dropped
+    assert "استاد 01" in page and "استاد 02" in page
+
+
+def test_substitute_courses_are_marked_for_the_browser_to_lock(app):
+    from app.models import CourseAlternative
+
+    _planner_site(app)
+    with app.app_context():
+        db.session.add(Course(chart_id=1, code="1000002", name="قرآن", total_units=2,
+                              course_type="عمومی", term_number=1))
+        db.session.add(Course(chart_id=1, code="1000003", name="نهج البلاغه", total_units=2,
+                              course_type="عمومی", term_number=1))
+        db.session.add_all([CourseAlternative(chart_id=1, group_name="قرآن/نهج", course_code=code)
+                            for code in ("1000002", "1000003")])
+        for code in ("1000002", "1000003"):
+            db.session.add(Offering(chart_id=1, course_code=code, group_number="01",
+                                    instructor="استاد", gender="مختلط"))
+        db.session.commit()
+    client = app.test_client()
+    student_login(client, "40312345")
+    client.post("/major", data={"csrf_token": token(client, "/home"), "gender": "مرد"})
+    page = client.get("/planner").get_data(as_text=True)
+    assert page.count('data-alt="قرآن/نهج"') == 2
+    assert 'data-alt=""' in page                                   # the PE course has none
+    profile = client.get("/profile").get_data(as_text=True)
+    assert profile.count('data-alt="قرآن/نهج"') >= 2
+
+
+def test_gender_values_of_the_education_system_are_understood():
+    from app.services.majors import gender_allows, offering_gender
+
+    assert [offering_gender(x) for x in ("مرد", "زن", "مختلط", None, "آقایان", "بانوان")] == [
+        "مرد", "زن", None, None, "مرد", "زن"]
+    assert gender_allows("مختلط", "زن") and gender_allows("زن", "زن")
+    assert not gender_allows("مرد", "زن") and gender_allows("مرد", None)

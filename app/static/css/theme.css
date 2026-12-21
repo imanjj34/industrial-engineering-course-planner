@@ -32,6 +32,7 @@
   --type-general: #067647;    --type-general-bg: #ecfdf3;
   --type-elective: #b54708;   --type-elective-bg: #fffaeb;
   --type-skill: #6941c6;      --type-skill-bg: #f4f3ff;
+  --type-spec: #0e7490;       --type-spec-bg: #ecfeff;
   --type-internship: #475467; --type-internship-bg: #f2f4f7;
   --type-unknown: #475467;    --type-unknown-bg: #ffffff;
 
@@ -64,6 +65,7 @@
   --type-general: #56d364;    --type-general-bg: rgba(86, 211, 100, .14);
   --type-elective: #ffa657;   --type-elective-bg: rgba(255, 166, 87, .14);
   --type-skill: #d2a8ff;      --type-skill-bg: rgba(210, 168, 255, .14);
+  --type-spec: #67e8f9;       --type-spec-bg: rgba(103, 232, 249, .12);
   --type-internship: #9198a1; --type-internship-bg: rgba(145, 152, 161, .14);
   --type-unknown: #9198a1;    --type-unknown-bg: transparent;
 

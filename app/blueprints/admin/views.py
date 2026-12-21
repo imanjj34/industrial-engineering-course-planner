@@ -188,8 +188,13 @@ def _handle_upload():
     except ExcelImportError as exc:
         db.session.rollback()
         return [_format_error(error) for error in exc.errors]
+    if not raw_elective and imported.get("elective_units") is not None:
+        # the workbook knows how many elective units the chart needs (sheet «تنظیمات چارت»)
+        chart.elective_units = imported["elective_units"]
+        db.session.commit()
     flash(
-        f"چارت «{chart.title}»: {imported['courses']} درس و {imported['offerings']} گروه بارگذاری شد.",
+        f"چارت «{chart.title}»: {imported['courses']} درس و {imported['offerings']} گروه بارگذاری شد."
+        + (f" ({imported['tracks']} گرایش)" if imported.get("tracks") else ""),
         "success",
     )
     for warning in imported.get("warnings", ()):
@@ -225,6 +230,8 @@ def _delete_chart_data(chart_id):
         Dependency,
         Exam,
         Session,
+        Track,
+        TrackCourse,
     )
 
     offering_ids = [
@@ -236,7 +243,7 @@ def _delete_chart_data(chart_id):
                 synchronize_session=False
             )
     for model in (Offering, Dependency, CourseCondition, CourseEquivalent,
-                  CourseAlternative, Course):
+                  CourseAlternative, Course, TrackCourse, Track):
         db.session.query(model).filter_by(chart_id=chart_id).delete(
             synchronize_session=False
         )
@@ -246,7 +253,7 @@ def _delete_chart_data(chart_id):
         DraftPlan.query.filter(DraftPlan.student_code.in_(codes)).delete(
             synchronize_session=False
         )
-    Student.query.filter_by(chart_id=chart_id).update({"chart_id": None})
+    Student.query.filter_by(chart_id=chart_id).update({"chart_id": None, "track_id": None})
 
 
 @admin_bp.route("/majors", methods=("GET", "POST"))
@@ -315,7 +322,7 @@ def delete_major(major_id):
         for model in (PassedCourse, DraftPlan):
             model.query.filter(model.student_code.in_(codes)).delete(synchronize_session=False)
     Student.query.filter_by(major_id=major_id).update(
-        {"major_id": None, "chart_id": None, "passed_units": None}
+        {"major_id": None, "chart_id": None, "track_id": None, "passed_units": None}
     )
     title = major.title
     db.session.delete(major)

@@ -1,15 +1,35 @@
 {% extends "student/base.html" %}
-{% block title %}انتخاب رشته{% endblock %}
+{% block title %}رشته و جنسیت{% endblock %}
 {% block content %}
-<section class="card border-0 mx-auto" style="max-width: 640px" aria-labelledby="major-heading">
+<section class="card border-0 mx-auto" style="max-width: 640px" aria-labelledby="setup-heading">
   <div class="card-body p-4">
-    <h1 class="h4 mb-2" id="major-heading">رشتهٔ تحصیلی شما چیست؟</h1>
-    <p class="text-secondary">برای نمایش چارت و دروس درست، رشتهٔ خود را انتخاب کنید. بعداً هم می‌توانید آن را از ستون سمت راست صفحهٔ اصلی عوض کنید.</p>
-    <form method="post" action="{{ url_for('student.choose_major') }}" class="d-grid gap-2">
+    <h1 class="h4 mb-2" id="setup-heading">{% if need_major %}رشته و جنسیت شما{% else %}جنسیت شما{% endif %}</h1>
+    <p class="text-secondary">{% if need_major %}رشته برای نمایش چارت و دروس درست و جنسیت برای نمایش گروه‌های مخصوص آقایان یا بانوان لازم است.{% else %}جنسیت برای نمایش گروه‌های مخصوص آقایان یا بانوان لازم است.{% endif %} بعداً هم از ستون سمت راست صفحهٔ اصلی قابل تغییر است.</p>
+    <form method="post" action="{{ url_for('student.choose_major') }}">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-      {% for item in majors %}
-      <button class="btn btn-outline-primary btn-lg text-start" type="submit" name="major_id" value="{{ item.id }}">{{ item.title }}</button>
-      {% endfor %}
+      {% if need_major %}
+      <fieldset class="mb-3">
+        <legend class="form-label fs-6">رشتهٔ تحصیلی</legend>
+        {% for item in majors %}
+        <div class="form-check">
+          <input class="form-check-input" type="radio" name="major_id" id="major-{{ item.id }}" value="{{ item.id }}" required>
+          <label class="form-check-label" for="major-{{ item.id }}">{{ item.title }}</label>
+        </div>
+        {% endfor %}
+      </fieldset>
+      {% endif %}
+      <fieldset class="mb-4">
+        <legend class="form-label fs-6">جنسیت</legend>
+        <div class="form-check form-check-inline">
+          <input class="form-check-input" type="radio" name="gender" id="gender-male" value="مرد" required>
+          <label class="form-check-label" for="gender-male">آقا</label>
+        </div>
+        <div class="form-check form-check-inline">
+          <input class="form-check-input" type="radio" name="gender" id="gender-female" value="زن" required>
+          <label class="form-check-label" for="gender-female">خانم</label>
+        </div>
+      </fieldset>
+      <button class="btn btn-primary w-100" type="submit">ثبت و ادامه</button>
     </form>
   </div>
 </section>
