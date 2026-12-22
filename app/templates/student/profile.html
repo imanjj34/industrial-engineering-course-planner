@@ -104,7 +104,7 @@
           </summary>
           <div class="progress my-3" style="height: .7rem" role="progressbar" aria-label="پیشرفت کل"
                aria-valuemin="0" aria-valuemax="100"><div class="progress-bar" id="side-bar" style="width:0%"></div></div>
-          <ul class="list-unstyled small mb-2" id="side-rows">
+          <ul class="list-unstyled small mb-3" id="side-rows">
             {% for key in (["عمومی", "پایه", "اصلی"] + (["تخصصی-انتخابی"] if "تخصصی-انتخابی" in side_totals else []) + ["اختیاری"]) %}
             {% set info = course_type_info(key) %}
             <li class="mb-2 type-{{ info.css }}" data-type-row="{{ key }}">
@@ -116,7 +116,7 @@
               <div class="side-extra text-secondary"></div>
             </li>
             {% endfor %}
-            <li class="" data-type-row="اختیاری-مهارتی">
+            <li class="mb-2" data-type-row="اختیاری-مهارتی">
               <div class="d-flex justify-content-between align-items-center">
                 <span class="badge type-badge type-skill">اختیاری مهارتی</span>         
                 <span><span class="side-count">0</span> واحد</span>
@@ -124,20 +124,19 @@
               <div class="text-secondary">فقط روی معدل اثر دارد.</div>          
             </li>
           </ul>
-          <div class="small text-secondary mb-1"><span id="side-courses">0</span> درس انتخاب شده</div>
-          <div class="mb-2">
-            <h2 class="h5" id="term-title">ترم کنونی</h2>
-            <input class="form-control" id="current_term" name="current_term" form="profile-form"
-                   type="number" min="2" max="8" step="1" inputmode="numeric" aria-labelledby="term-title"
-                   value="{{ student.current_term if student.current_term is not none else '' }}">
-          </div>
+          <div class="small text-secondary mb-3"><span id="side-courses">0</span> درس انتخاب شده</div>
           <button class="btn btn-primary w-100" type="submit" form="profile-form">ذخیرهٔ اطلاعات</button>
         </details>
       </div>
       <div id="chart-desktop-slot">
         <div class="d-grid gap-4 mt-4" id="side-cards">
         <section class="card border-0" id="term-card" aria-labelledby="term-title">
-          
+          <div class="card-body p-4">
+            <h2 class="h5 mb-3" id="term-title">ترم کنونی</h2>
+            <input class="form-control" id="current_term" name="current_term" form="profile-form"
+                   type="number" min="2" max="8" step="1" inputmode="numeric" aria-labelledby="term-title"
+                   value="{{ student.current_term if student.current_term is not none else '' }}">
+          </div>
         </section>
         <section class="card border-0" id="chart-card" aria-labelledby="chart-title">
           <div class="card-body p-4">

@@ -118,6 +118,7 @@ _ADDITIVE_COLUMNS = {
         "major_id": "INTEGER",
         "gender": "VARCHAR(10)",
         "track_id": "INTEGER",
+        "welcomed_at": "DATETIME",
         "is_guest": "BOOLEAN NOT NULL DEFAULT FALSE",
         "created_at": "DATETIME",
         "profile_at": "DATETIME",

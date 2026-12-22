@@ -12,7 +12,13 @@
       <div class="nav-links" id="nav-links">
         <a href="{{ url_for('student.home') }}">صفحه اصلی</a>
         <a href="{{ url_for('student.profile') }}">اطلاعات تحصیلی</a>
-        <a href="{{ url_for('student.planner') }}">برنامه‌ریز</a>
+        {% if reg_phase == "preliminary" %}
+        <a href="{{ url_for('student.preliminary') }}">ثبت‌نام مقدماتی</a>
+        <span class="text-secondary opacity-50" aria-disabled="true">ثبت‌نام اصلی (بسته)</span>
+        {% else %}
+        <span class="text-secondary opacity-50" aria-disabled="true">ثبت‌نام مقدماتی (بسته)</span>
+        <a href="{{ url_for('student.planner') }}">ثبت‌نام اصلی</a>
+        {% endif %}
         <form method="post" action="{{ url_for('student.logout') }}" class="ms-lg-2">
           <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
           <button class="btn btn-outline-secondary btn-sm" type="submit">خروج</button>
@@ -60,6 +66,7 @@
     {% block content %}{% endblock %}
   </main>
   {% include "_footer.html" %}
+  {% if welcome %}{% include "student/_welcome.html" %}{% endif %}
   <script src="{{ url_for('static', filename='js/common.js') }}"></script>
 </body>
 </html>

@@ -29,6 +29,7 @@ from ...models import (
     DraftPlan,
     Offering,
     PassedCourse,
+    PreliminaryPlan,
     Student,
 )
 from ...services.charts import (
@@ -39,6 +40,7 @@ from ...services.charts import (
     student_chart,
 )
 from ...services.course_types import TYPE_ORDER, course_type_info
+from ...services.registration import PRELIMINARY, current_phase, current_plan
 from ...services.tracks import chart_tracks, spec_requirement, student_courses, student_track
 from ...services.majors import (
     GENDERS,
@@ -303,6 +305,9 @@ def planner():
     student = db.session.get(Student, student_code)
     if needs_setup(student):
         return _redirect_to_choose_major()
+    if current_phase() == PRELIMINARY:
+        flash("الان مرحلهٔ ثبت‌نام مقدماتی است؛ ثبت‌نام اصلی هنوز باز نشده است.", "warning")
+        return redirect(url_for("student.preliminary"))
     chart_id = _chart_id(student)
     if chart_id is None:
         return _redirect_to_choose_chart()
@@ -631,7 +636,7 @@ def choose_chart():
         student.chart_id = chart.id
         student.track_id = None            # tracks belong to one chart
         # drafts belong to the previous chart's catalog
-        for model in (DraftPlan,):
+        for model in (DraftPlan, PreliminaryPlan):
             model.query.filter_by(student_code=student.student_code).delete(
                 synchronize_session=False
             )
@@ -741,7 +746,7 @@ def _redirect_to_choose_chart():
 
 def _delete_student_data(student_code):
     """Remove a student and everything saved for them (used for guests)."""
-    for model in (PassedCourse, DraftPlan):
+    for model in (PassedCourse, DraftPlan, PreliminaryPlan):
         model.query.filter_by(student_code=student_code).delete(synchronize_session=False)
     Student.query.filter_by(student_code=student_code).delete(synchronize_session=False)
     db.session.commit()
@@ -947,9 +952,22 @@ def _render_planner(
         return (term is None, term or 0, course_offerings[0]["course_name"])
 
     offerings_by_course = dict(sorted(offerings_by_course.items(), key=_order))
+    plan = current_plan(student.student_code)
+    wanted = list(plan.course_codes) if plan else []
     term_groups = {}
     for code, items in offerings_by_course.items():
-        term_groups.setdefault(items[0]["term_number"], []).append((code, items))
+        if code in wanted:
+            term_groups.setdefault("prelim", []).append((code, items))
+    for code, items in offerings_by_course.items():
+        if code not in wanted:
+            term_groups.setdefault(items[0]["term_number"], []).append((code, items))
+    reasons = {course.code: (course.name, reason) for course, reason in unavailable}
+    reasons.update(
+        (course.code, (course.name, "این ترم گروهی برای آن ارائه نشده است."))
+        for course in unoffered
+    )
+    prelim_missing = [reasons[code] for code in wanted
+                      if code not in offerings_by_course and code in reasons]
     planner_data = _planner_json(offerings_by_course, selected_ids, unit_limit)
     planner_data["autosave_ms"] = autosave_seconds() * 1000
     alt_group_of = {
@@ -962,6 +980,7 @@ def _render_planner(
             alt_group_of=alt_group_of,
             student_gender=student.gender,
             term_groups=term_groups,
+            prelim_missing=prelim_missing,
             unavailable=unavailable,
             unoffered=unoffered,
             planner_data=planner_data,
@@ -1037,3 +1056,6 @@ def _weekly_schedule(selected):
     for entries in list(schedule.values()) + list(other_days.values()):
         entries.sort(key=lambda item: item["start_time"])
     return schedule, other_days
+
+
+from . import preliminary  # noqa: E402,F401  (registers the preliminary routes)

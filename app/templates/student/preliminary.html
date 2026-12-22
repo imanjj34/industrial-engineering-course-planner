@@ -1,0 +1,110 @@
+{% extends "student/base.html" %}
+{% block title %}ثبت‌نام مقدماتی{% endblock %}
+{% block content %}
+<h1 class="h4 mb-1">ثبت‌نام مقدماتی</h1>
+<p class="text-secondary mb-3">فقط درس‌ها را انتخاب کنید؛ گروه و استاد در ثبت‌نام اصلی انتخاب می‌شود. این فهرست برای برنامه‌ریزی خودتان است و ثبت رسمی در گلستان انجام می‌شود.
+  {% if saved_at %}<span class="d-block small">آخرین ذخیره: <bdi>{{ jalali_datetime(saved_at) }}</bdi></span>{% endif %}</p>
+
+<form method="post" id="prelim-form">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+
+  <details class="card border-0 mb-3 no-print">
+    <summary class="card-body disclosure-summary fw-semibold">درس‌هایی که همین ترم می‌گذرانم ({{ running|length }} درس)</summary>
+    <div class="card-body pt-0">
+      <p class="small text-secondary">این درس‌ها برای پیش‌نیاز ترم بعد «گذرانده» فرض می‌شوند. بعد از تغییر، «ذخیرهٔ فهرست» را بزنید.</p>
+      <div class="row g-1">
+        {% for course in running_choices %}
+        <div class="col-12 col-md-6 col-lg-4">
+          <label class="form-check mb-0">
+            <input class="form-check-input" type="checkbox" name="current" value="{{ course.code }}" {% if course.code in running %}checked{% endif %}>
+            <span class="form-check-label small">{{ course.name }}</span>
+          </label>
+        </div>
+        {% endfor %}
+      </div>
+    </div>
+  </details>
+
+  <div class="card border-0 mb-3 prelim-bar">
+    <div class="card-body d-flex flex-wrap align-items-center justify-content-between gap-2">
+      <div>واحد انتخاب‌شده <span class="fs-4 fw-bold" id="prelim-units">{{ unit_count }}</span> از {{ unit_limit }}
+        <span class="small text-danger d-none" id="prelim-over" role="alert">بیشتر از سقف مجاز</span></div>
+      <div class="d-flex gap-2 no-print">
+        <button class="btn btn-outline-secondary" type="button" id="prelim-print">چاپ فهرست</button>
+        <button class="btn btn-primary" type="submit">ذخیرهٔ فهرست</button>
+      </div>
+    </div>
+  </div>
+
+  {% for term_number, courses in term_groups.items() %}
+  <h2 class="h6 text-secondary prelim-term">{% if term_number is none %}بدون ترم پیشنهادی{% else %}ترم پیشنهادی {{ term_number }}{% endif %}</h2>
+  <div class="row g-2 mb-3">
+    {% for course in courses %}
+    {% set info = course_type_info(course.course_type) %}
+    <div class="col-12 col-md-6 col-lg-4 prelim-item" data-alt="{{ alt_group_of.get(course.code, '') }}">
+      <label class="card course-card type-card type-{{ info.css }} h-100">
+        <span class="card-body p-3 d-flex gap-2">
+          <input class="form-check-input flex-shrink-0 prelim-check" type="checkbox" name="course" value="{{ course.code }}"
+                 data-units="{{ course.total_units }}" {% if course.code in selected %}checked{% endif %}>
+          <span>
+            <span class="d-block fw-semibold">{{ course.name }}</span>
+            <span class="d-block small text-secondary">{{ course.code }} · {{ course.total_units }} واحد</span>
+            <span class="badge type-badge type-{{ info.css }}">{{ info.label }}</span>
+            {% for note in notes.get(course.code, []) %}<span class="d-block small text-secondary">{{ note }}</span>{% endfor %}
+          </span>
+        </span>
+      </label>
+    </div>
+    {% endfor %}
+  </div>
+  {% else %}
+  <div class="alert alert-secondary">درس قابل اخذی پیدا نشد. «اطلاعات تحصیلی» خود را کامل کنید.</div>
+  {% endfor %}
+</form>
+
+{% if unavailable %}
+<section class="prelim-unavailable no-print" aria-labelledby="unavailable-title">
+  <h2 class="h6 mt-4" id="unavailable-title">دروس غیرقابل اخذ ({{ unavailable|length }})</h2>
+  <div class="row g-2">
+    {% for course, reason in unavailable %}
+    <div class="col-12 col-md-6 col-lg-4">
+      <div class="card h-100 opacity-50"><div class="card-body p-3">
+        <div class="fw-semibold">{{ course.name }}</div>
+        <div class="small text-secondary">{{ course.total_units }} واحد{% if course.term_number %} · ترم {{ course.term_number }}{% endif %}</div>
+        <div class="small">{{ reason }}</div>
+      </div></div>
+    </div>
+    {% endfor %}
+  </div>
+</section>
+{% endif %}
+
+<script nonce="{{ csp_nonce() }}">
+  (() => {
+    const boxes = [...document.querySelectorAll(".prelim-check")];
+    const limit = {{ unit_limit }};
+    function refresh() {
+      let units = 0;
+      const taken = {};
+      boxes.forEach((box) => {
+        const item = box.closest(".prelim-item");
+        if (box.checked) { units += Number(box.dataset.units); if (item.dataset.alt) taken[item.dataset.alt] = box; }
+      });
+      boxes.forEach((box) => {
+        const item = box.closest(".prelim-item");
+        const lead = item.dataset.alt && taken[item.dataset.alt];
+        const locked = Boolean(lead && lead !== box && !box.checked);
+        box.disabled = locked;
+        item.classList.toggle("alt-locked", locked);
+        item.title = locked ? "جایگزین یکی از دروس انتخاب‌شده است." : "";
+        item.classList.toggle("prelim-unchecked", !box.checked);
+      });
+      document.getElementById("prelim-units").textContent = units;
+      document.getElementById("prelim-over").classList.toggle("d-none", units <= limit);
+    }
+    boxes.forEach((box) => box.addEventListener("change", refresh));
+    document.getElementById("prelim-print").addEventListener("click", () => window.print());
+    refresh();
+  })();
+</script>
+{% endblock %}

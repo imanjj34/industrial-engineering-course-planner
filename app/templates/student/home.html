@@ -29,9 +29,15 @@
       <a class="card border-0 text-decoration-none" href="{{ url_for('student.profile') }}">
         <div class="card-body"><h2 class="h6 mb-1">۱. اطلاعات تحصیلی</h2>
           <p class="text-secondary small mb-0">چارت، ترم کنونی و دروس گذرانده.</p></div></a>
+      {% if reg_phase == "preliminary" %}
+      <a class="card border-0 text-decoration-none" href="{{ url_for('student.preliminary') }}">
+        <div class="card-body"><h2 class="h6">۲. ثبت‌نام مقدماتی <span class="badge text-bg-success fw-normal">باز است</span></h2>
+          <p class="text-secondary small mb-0">انتخاب درس‌های ترم بعد، بدون گروه.</p></div></a>
+      {% else %}
       <a class="card border-0 text-decoration-none" href="{{ url_for('student.planner') }}">
-        <div class="card-body"><h2 class="h6 mb-1">۲. برنامه‌ریز</h2>
+        <div class="card-body"><h2 class="h6">۲. ثبت‌نام اصلی <span class="badge text-bg-success fw-normal">باز است</span></h2>
           <p class="text-secondary small mb-0">انتخاب گروه و استاد، هشدار تداخل کلاس و امتحان.</p></div></a>
+      {% endif %}
       <section class="card border-0" aria-labelledby="major-title">
         <div class="card-body">
           <h2 class="h6 mb-2" id="major-title">رشته و جنسیت</h2>

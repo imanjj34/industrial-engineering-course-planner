@@ -1,7 +1,7 @@
 """Majors (رشته‌ها): which one a student studies and how switching works."""
 
 from ..extensions import db
-from ..models import Chart, DraftPlan, Major, PassedCourse, Student
+from ..models import Chart, DraftPlan, Major, PassedCourse, PreliminaryPlan, Student
 from .charts import detect_chart
 
 DEFAULT_MAJOR_TITLE = "مهندسی صنایع"
@@ -68,7 +68,7 @@ def apply_major(student, major, reset=True):
     changed = student.major_id is not None and student.major_id != major.id
     student.major_id = major.id
     if changed and reset:
-        for model in (PassedCourse, DraftPlan):
+        for model in (PassedCourse, DraftPlan, PreliminaryPlan):
             model.query.filter_by(student_code=student.student_code).delete(
                 synchronize_session=False
             )

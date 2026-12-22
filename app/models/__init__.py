@@ -91,6 +91,18 @@ class TrackCourse(db.Model):
     term_number = db.Column(db.Integer, nullable=True)
 
 
+class PreliminaryPlan(db.Model):
+    """A student's preliminary registration list: course codes only, no groups."""
+
+    __tablename__ = "preliminary_plans"
+
+    student_code = db.Column(db.String(30), primary_key=True)
+    cycle = db.Column(db.Integer, nullable=False, default=1)
+    course_codes = db.Column(db.JSON, nullable=False, default=list)
+    current_codes = db.Column(db.JSON, nullable=False, default=list)
+    updated_at = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
+
+
 class Dependency(db.Model):
     __tablename__ = "dependencies"
     __table_args__ = (
@@ -167,6 +179,8 @@ class Student(db.Model):
     gender = db.Column(db.String(10), nullable=True)
     # گرایش (track) inside the chart, chosen around term 5; None while undecided
     track_id = db.Column(db.Integer, nullable=True)
+    # set when the welcome window was closed, so each student code sees it once
+    welcomed_at = db.Column(db.DateTime, nullable=True)
     is_guest = db.Column(db.Boolean, nullable=False, default=False)
     created_at = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
     # when the student last saved the profile page (UTC)

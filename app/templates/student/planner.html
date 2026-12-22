@@ -145,9 +145,15 @@
           </div>
 
           {% if offerings_by_course or unoffered %}
+          {% if prelim_missing %}
+          <div class="alert alert-warning small" role="status">
+            <div class="fw-semibold">از فهرست مقدماتی شما این درس‌ها را نمی‌توان برداشت:</div>
+            <ul class="mb-0">{% for name, reason in prelim_missing %}<li>{{ name }}: {{ reason }}</li>{% endfor %}</ul>
+          </div>
+          {% endif %}
           {% for term_number, items in term_groups.items() %}
           <h3 class="h6 text-secondary">
-            {% if term_number is none %}بدون ترم پیشنهادی{% else %}ترم پیشنهادی {{ term_number }}{% endif %}
+            {% if term_number == "prelim" %}درس‌های فهرست مقدماتی شما{% elif term_number is none %}بدون ترم پیشنهادی{% else %}ترم پیشنهادی {{ term_number }}{% endif %}
           </h3>
           <div class="row g-3 mb-4">
             {% for course_code, course_offerings in items %}{{ course_card(course_code, course_offerings) }}{% endfor %}
