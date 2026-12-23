@@ -6,7 +6,6 @@
     <section class="card border-0">
       <div class="card-body p-4">
         <h1 class="h4 mb-2">به‌روزرسانی برنامهٔ ارائه و امتحانات</h1>
-        <p class="text-secondary">فایل خروجی سامانهٔ آموزش (مثل <bdi>input_data.xlsx</bdi>) را بارگذاری کنید. گروه‌ها، ساعت کلاس‌ها، استادان و امتحانات همهٔ چارت‌های انتخاب‌شده به‌روز می‌شود؛ فقط درس‌هایی که در فهرست دروسِ همان چارت تعریف شده‌اند بررسی می‌شوند. گروه‌های موجود با همان شناسه به‌روز می‌شوند، پس پیش‌نویس دانشجویان خراب نمی‌شود.</p>
         <form method="post" enctype="multipart/form-data">
           <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
           <div class="mb-3">
@@ -33,11 +32,11 @@
             <legend class="form-label fs-6">حالت به‌روزرسانی</legend>
             <div class="form-check">
               <input class="form-check-input" type="radio" name="mode" id="mode-replace" value="{{ MODE_REPLACE }}" {% if form.get('mode', MODE_REPLACE) == MODE_REPLACE %}checked{% endif %}>
-              <label class="form-check-label" for="mode-replace">بازسازی کامل (پیشنهادی): برنامهٔ هر چارت دقیقاً مطابق فایل می‌شود؛ درسی که در فایل نیست گروه‌هایش پاک می‌شود.</label>
+              <label class="form-check-label" for="mode-replace">بازسازی کامل (درس‌های غایب در فایل پاک می‌شوند)</label>
             </div>
             <div class="form-check">
               <input class="form-check-input" type="radio" name="mode" id="mode-merge" value="{{ MODE_MERGE }}" {% if form.get('mode') == MODE_MERGE %}checked{% endif %}>
-              <label class="form-check-label" for="mode-merge">ادغام: درس‌هایی که در فایل نیستند و میان‌ترم‌های واردشده با دست، دست‌نخورده می‌مانند.</label>
+              <label class="form-check-label" for="mode-merge">ادغام (درس‌های غایب حفظ می‌شوند)</label>
             </div>
           </fieldset>
 
@@ -59,7 +58,6 @@
             <button class="btn btn-primary" type="submit" name="action" value="apply"
                     data-confirm="برنامهٔ ارائهٔ چارت‌های انتخاب‌شده به‌روز می‌شود. ادامه می‌دهید؟">اعمال روی سایت</button>
           </div>
-          <p class="form-text mt-2">بعد از پیش‌نمایش، فایل را دوباره انتخاب و «اعمال روی سایت» را بزنید.</p>
         </form>
       </div>
     </section>
@@ -115,7 +113,7 @@
       {% endfor %}
       {% for title, items in report.warnings.items() %}
       <details class="mb-2">
-        <summary class="text-warning-emphasis">⚠ {{ title }} ({{ items|length }})</summary>
+        <summary class="text-warning-emphasis">{{ title }} ({{ items|length }})</summary>
         <ul class="small mt-2 mb-0">
           {% for entry in items[:25] %}<li>{{ entry }}</li>{% endfor %}
           {% if items|length > 25 %}<li>… و {{ items|length - 25 }} مورد دیگر</li>{% endif %}

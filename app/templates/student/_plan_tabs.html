@@ -1,5 +1,5 @@
 <div class="card border-0 mb-3"><div class="card-body p-3 d-flex flex-wrap align-items-center gap-2">
-  <a class="btn btn-primary" href="{{ url_for('student.generate_plans') }}">✨ تولید خودکار برنامه</a>
+  <a class="btn btn-primary" href="{{ url_for('student.generate_plans') }}">تولید خودکار برنامه</a>
   <form method="post" action="{{ url_for('student.manage_plans') }}" class="d-flex flex-wrap gap-2">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <input type="hidden" name="action" value="open">

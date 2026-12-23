@@ -99,7 +99,7 @@ def test_welcome_window_is_shown_once_per_student_code(app):
     client = app.test_client()
     client.post("/login", data={"csrf_token": token(client, "/login"), "student_code": "40300009"})
     page = client.get("/home").get_data(as_text=True)
-    assert "متوجه شدم، ورود به برنامه" in page and "روی سرور سایت ذخیره می‌شود" in page
+    assert "متوجه شدم، ورود به برنامه" in page and "روی سرور ذخیره می‌شود" in page
     response = client.post("/welcome", data={"csrf_token": token(client, "/home"),
                                               "next": "https://evil.example/x"})
     assert response.location.endswith("/home") and "evil" not in response.location

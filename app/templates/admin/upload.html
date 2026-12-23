@@ -6,8 +6,6 @@
     <section class="card border-0">
       <div class="card-body p-4">
         <h1 class="h4 mb-2">بارگذاری فایل Excel برای یک چارت</h1>
-        <p class="small text-secondary">برای افزودن ورودی جدید به یک رشته، «چارت جدید» و رشتهٔ مورد نظر را انتخاب کنید. برای رشته‌ها: <a href="{{ url_for('admin.majors') }}">مدیریت رشته‌ها</a>. برای به‌روزرسانی ساعت درس‌ها و امتحان‌ها در همهٔ چارت‌ها: <a href="{{ url_for('admin.schedule') }}">برنامهٔ ارائه</a>.</p>
-        <p class="text-secondary">فقط فایل Excel با پسوند ‎.xlsx و حداکثر حجم {{ config.MAX_CONTENT_LENGTH // (1024 * 1024) }} مگابایت پذیرفته می‌شود.</p>
         <form method="post" enctype="multipart/form-data">
           <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
           <div class="row g-3 mb-3">
@@ -28,17 +26,15 @@
                 {% endfor %}
                 <option value="new" {% if not majors %}selected{% endif %}>رشتهٔ جدید…</option>
               </select>
-              <div class="form-text">فقط برای «چارت جدید» استفاده می‌شود؛ در جایگزینی، رشتهٔ چارت عوض نمی‌شود.</div>
             </div>
             <div class="col-12 col-md-6">
               <label class="form-label" for="new_major_title">نام رشتهٔ جدید</label>
               <input class="form-control" id="new_major_title" name="new_major_title" maxlength="200" placeholder="مثلاً مهندسی کامپیوتر">
-              <div class="form-text">فقط وقتی «رشتهٔ جدید…» انتخاب شده پر شود.</div>
             </div>
             <div class="col-6 col-md-3">
               <label class="form-label" for="entry_prefix">سه رقم اول کد دانشجویی</label>
               <input class="form-control" id="entry_prefix" name="entry_prefix" inputmode="numeric"
-                     pattern="[0-9۰-۹]{3}" maxlength="3" placeholder="403" aria-describedby="prefix-help">
+                     pattern="[0-9۰-۹]{3}" maxlength="3" placeholder="403">
             </div>
             <div class="col-6 col-md-3">
               <label class="form-label" for="title">عنوان</label>
@@ -48,10 +44,6 @@
               <label class="form-label" for="elective_units">واحد اختیاری لازم</label>
               <input class="form-control" id="elective_units" name="elective_units" inputmode="numeric" maxlength="2" placeholder="22">
               <div class="form-text">خالی = مقدار پیش‌فرض (۲۲)</div>
-            </div>
-            <div class="form-text" id="prefix-help">
-              دانشجویی که کدش با این سه رقم شروع شود (مثل <bdi>403xxxxx</bdi>) خودکار به این چارت وصل می‌شود؛ وگرنه خودش در «اطلاعات تحصیلی» چارت را انتخاب می‌کند.
-              هنگام جایگزینی، فقط اگر مقدار بنویسید پیشوند یا عنوان عوض می‌شود.
             </div>
           </div>
           <div class="mb-3">

@@ -46,6 +46,15 @@
     tr { break-inside: avoid; }
     .exam-conflict td { background: #fef3f2; }
     .conflicts { margin-top: 18px; border: 1px solid #d99b37; border-radius: 6px; padding: 10px 14px; break-inside: avoid; }
+    /* phones: wrap the header and let the wide timetable scroll inside its own box */
+    @media screen and (max-width: 767px) {
+      body { margin: 12px; }
+      .toolbar { flex-wrap: wrap; }
+      .toolbar button { width: 100%; }
+      section, .scroll { overflow-x: auto; }
+      .scroll table { min-width: 560px; }
+      .tl { min-width: 720px; }
+    }
     @page { size: A4 landscape; margin: 12mm; }
     @media print {
       body { margin: 0; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
@@ -98,6 +107,7 @@
   </section>
 
   <h2>دروس انتخاب‌شده</h2>
+  <div class="scroll">
   <table>
     <thead>
       <tr><th>درس</th><th>کد</th><th>نوع</th><th>واحد</th><th>ترم پیشنهادی</th><th>گروه</th><th>استاد</th><th>زمان کلاس</th></tr>
@@ -122,9 +132,11 @@
       {% endfor %}
     </tbody>
   </table>
+  </div>
 
   {% if exams %}
   <h2>برنامه امتحانات</h2>
+  <div class="scroll">
   <table>
     <thead><tr><th>تاریخ</th><th>روز</th><th>ساعت</th><th>درس</th><th>گروه</th><th>نوع</th><th>وضعیت</th></tr></thead>
     <tbody>
@@ -141,6 +153,7 @@
       {% endfor %}
     </tbody>
   </table>
+  </div>
   {% endif %}
 
   {% if conflicts %}

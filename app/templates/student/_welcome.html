@@ -1,24 +1,13 @@
 <div class="welcome-backdrop" role="dialog" aria-modal="true" aria-labelledby="welcome-title">
   <div class="welcome-card">
-    <div class="welcome-icon" aria-hidden="true">
-      <svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
-        <circle cx="12" cy="12" r="9"/><path d="M8.5 14.5c1 1.2 2.2 1.8 3.5 1.8s2.5-.6 3.5-1.8M9 10h.01M15 10h.01"/></svg>
-    </div>
-    <h2 class="h4 text-center mb-1" id="welcome-title">خوش آمدید</h2>
-    <p class="text-center small text-secondary mb-3">ابزار کمکی ثبت‌نام مقدماتی و انتخاب واحد</p>
-    <div class="welcome-box welcome-hello">
-      <div class="fw-bold mb-1">هم‌دانشگاهی عزیز، سلام! 👋</div>
-      این ابزار کمک می‌کند درس‌های قابل اخذ خود را ببینید، ثبت‌نام مقدماتی را بچینید و برنامهٔ هفتگی‌تان را بدون تداخل و بدون کاغذ و خودکار بسازید.
-    </div>
+    <h2 class="h4 text-center mb-3" id="welcome-title">خوش آمدید</h2>
     <div class="welcome-box welcome-privacy">
-      <div class="fw-bold mb-1">🔒 امنیت و حریم خصوصی</div>
-      ورود فقط با کد دانشجویی و بدون رمز است. اطلاعاتی که وارد می‌کنید روی سرور سایت ذخیره می‌شود و هر کسی که کد دانشجویی شما را وارد کند آن را می‌بیند. رمز گلستان یا اطلاعات حساس وارد نکنید.
+      <div class="fw-bold mb-1">امنیت و حریم خصوصی</div>
+      ورود بدون رمز است؛ اطلاعات شما روی سرور ذخیره می‌شود و با کد دانشجویی شما قابل مشاهده است.
     </div>
     <div class="welcome-box welcome-warning">
-      <div class="fw-bold mb-1">⚠️ نکتهٔ مهم</div>
-      این برنامه فقط یک شبیه‌ساز است. ثبت‌نام را در سامانهٔ گلستان انجام دهید؛ مسئولیت نهایی بررسی کد درس‌ها، زمان امتحان و تداخل‌ها با خود شماست.
-      <hr class="my-2">
-      فهرست دروس مربوط به تاریخ زیر است و ممکن است با آخرین تغییرات سامانهٔ دانشگاه تفاوت داشته باشد.
+      <div class="fw-bold mb-1">نکتهٔ مهم</div>
+      این برنامه شبیه‌ساز است. ثبت‌نام را در گلستان انجام دهید و کد درس، امتحان و تداخل را بررسی کنید.
     </div>
     <div class="welcome-date">
       <span class="text-secondary">آخرین به‌روزرسانی فهرست دروس:</span>
@@ -27,7 +16,7 @@
     <form method="post" action="{{ url_for('student.close_welcome') }}">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <input type="hidden" name="next" value="{{ request.path }}">
-      <button class="btn welcome-button w-100" type="submit" autofocus>متوجه شدم، ورود به برنامه</button>
+      <button class="btn btn-primary w-100" type="submit" autofocus>متوجه شدم، ورود به برنامه</button>
     </form>
     {% if site.developer_name %}<p class="text-center small text-secondary mt-2 mb-0">طراحی‌شده توسط <strong>{{ site.developer_name }}</strong></p>{% endif %}
   </div>

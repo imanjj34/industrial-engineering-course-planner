@@ -67,7 +67,7 @@
     <div class="alert alert-warning" role="alert">برنامهٔ بدون تداخلی پیدا نشد{% if not complete %} (جستجو به سقف رسید؛ چند درس کمتر انتخاب کنید){% endif %}.
       {% if blockers %}<div>با برداشتنِ یکی از این‌ها ممکن می‌شود: {{ blockers|join("، ") }}</div>{% endif %}</div>
     {% else %}
-    <h2 class="h5">{{ results|length }} پیشنهاد <span class="small text-secondary fw-normal">همه بدون تداخل کلاس و امتحان؛ بهترین در ابتدا</span></h2>
+    <h2 class="h5">{{ results|length }} پیشنهاد</h2>
     {% if not complete %}<p class="small text-secondary">ترکیب‌ها زیاد بود و همه بررسی نشدند.</p>{% endif %}
     <div class="row g-3">
       {% for info, plan, week in results %}

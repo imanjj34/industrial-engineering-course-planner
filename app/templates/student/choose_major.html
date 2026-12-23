@@ -4,7 +4,6 @@
 <section class="card border-0 mx-auto" style="max-width: 640px" aria-labelledby="setup-heading">
   <div class="card-body p-4">
     <h1 class="h4 mb-2" id="setup-heading">{% if need_major %}رشته و جنسیت شما{% else %}جنسیت شما{% endif %}</h1>
-    <p class="text-secondary">{% if need_major %}رشته برای نمایش چارت و دروس درست و جنسیت برای نمایش گروه‌های مخصوص آقایان یا بانوان لازم است.{% else %}جنسیت برای نمایش گروه‌های مخصوص آقایان یا بانوان لازم است.{% endif %} بعداً هم از ستون سمت راست صفحهٔ اصلی قابل تغییر است.</p>
     <form method="post" action="{{ url_for('student.choose_major') }}">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       {% if need_major %}
