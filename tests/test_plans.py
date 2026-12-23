@@ -54,7 +54,7 @@ def test_generate_save_and_manage_several_plans(app):
     site(app)
     student = student_session(app)
     page = post(student, "/planner/generate", {"course": ["1000001", "1000002"]}).get_data(as_text=True)
-    assert "پیشنهاد 1" in page and "پیشنهاد 2" not in page
+    assert "پیشنهاد 1" in page and "پیشنهاد 2" not in page and page.count('class="tl-wrap"') == 1
     with app.app_context():
         ids = [str(o.id) for o in Offering.query.filter(
             ((Offering.course_code == "1000001") | (Offering.group_number == "02")))]
@@ -94,9 +94,11 @@ def test_time_limits_and_someone_elses_plan(app):
 
 
 def test_thursday_classes_are_not_lost_whatever_the_spelling():
-    from app.services.generator import fits_time, week_rows
+    from app.services.generator import fits_time
+    from app.services.scheduler import build_timeline
 
     offering = group(1, "a", "پنج\u200cشنبه", 8)
     offering["course_name"] = "x"
     assert not fits_time(offering, free_days=["پنجشنبه"])
-    assert [day for day, _rows in week_rows([offering])] == ["پنجشنبه"]
+    rows = build_timeline([offering])["rows"]
+    assert [row["label"] for row in rows if row["blocks"]] == ["پنجشنبه"]

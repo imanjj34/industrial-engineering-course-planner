@@ -10,13 +10,13 @@ from flask import flash, redirect, render_template, request, session, url_for
 
 from ...extensions import db, limiter
 from ...models import Dependency, DraftPlan, Offering, Student
-from ...services.generator import PRIORITIES, blocking_courses, fits_time, generate, week_rows
+from ...services.generator import PRIORITIES, blocking_courses, fits_time, generate
 from ...services.majors import gender_allows, needs_setup
 from ...services.registration import PRELIMINARY, current_phase, current_plan
 from ...services.rules import (
     MAX_UNITS, alternative_warnings, available_courses, resolve_selection, total_units,
 )
-from ...services.scheduler import TIMELINE_DAYS
+from ...services.scheduler import TIMELINE_DAYS, build_timeline
 from ...services.tracks import student_courses
 from . import student_bp
 from .views import (
@@ -177,7 +177,7 @@ def generate_plans():
                 errors.append("با محدودیت روز و ساعت، هیچ گروهی نمی‌ماند برای: " + "، ".join(empty))
             else:
                 results, complete = generate(filtered, preferred, priority)
-                results = [(info, plan, week_rows(plan)) for info, plan in results]
+                results = [(info, plan, build_timeline(plan)) for info, plan in results]
                 if not results and complete:
                     blockers = [courses[code].name for code in blocking_courses(filtered)]
     else:

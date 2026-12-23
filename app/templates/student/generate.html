@@ -1,6 +1,7 @@
 {% extends "student/base.html" %}
 {% block title %}تولید خودکار برنامه{% endblock %}
 {% block content %}
+{% from "student/_timeline.html" import weekly with context %}
 <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
   <h1 class="h4 mb-0">تولید خودکار برنامهٔ هفتگی</h1>
   <a class="btn btn-outline-secondary btn-sm" href="{{ url_for('student.planner') }}">بازگشت به برنامه‌ریز</a>
@@ -70,20 +71,14 @@
     <h2 class="h5">{{ results|length }} پیشنهاد</h2>
     {% if not complete %}<p class="small text-secondary">ترکیب‌ها زیاد بود و همه بررسی نشدند.</p>{% endif %}
     <div class="row g-3">
-      {% for info, plan, week in results %}
-      <div class="col-12 col-lg-6">
+      {% for info, plan, timeline in results %}
+      <div class="col-12">
         <section class="card border-0 h-100"><div class="card-body p-3">
           <h3 class="h6">پیشنهاد {{ loop.index }}</h3>
           <p class="small text-secondary mb-2">{{ info.days }} روز حضور · {{ (info.gap_minutes / 60)|round(1) }} ساعت فاصلهٔ خالی
             {% if info.same_day_exams %}· {{ info.same_day_exams }} امتحان هم‌روز{% endif %}
             {% if info.missed_instructors %}· {{ info.missed_instructors }} استاد دلخواه جور نشد{% endif %}</p>
-          <div class="table-responsive"><table class="table table-sm small mb-2"><tbody>
-            {% for day, rows in week %}
-            <tr><th scope="row" class="text-nowrap">{{ day }}</th><td>
-              {% for start, end, name, parity in rows %}<div><bdi>{{ start }}–{{ end }}</bdi> {{ name }}{% if parity %} ({{ display_parity(parity) }}){% endif %}</div>{% endfor %}
-            </td></tr>
-            {% endfor %}
-          </tbody></table></div>
+          <div class="mb-2">{{ weekly(timeline, "برنامهٔ هفتگی پیشنهاد " ~ loop.index) }}</div>
           <details class="small mb-2"><summary>گروه‌ها، استادان و امتحانات</summary>
             <ul class="mb-0 mt-1">
               {% for o in plan %}<li>{{ o.course_name }} · گروه {{ o.group_number }} · {{ o.instructor }}{% for e in o.exams %} · امتحان {{ e.date_fa }}{% endfor %}</li>{% endfor %}

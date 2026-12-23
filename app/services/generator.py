@@ -8,27 +8,13 @@ import heapq
 import random
 from itertools import count
 
-from .scheduler import TIMELINE_DAYS, find_conflicts
-
-WEEK_DAYS = (*TIMELINE_DAYS, "جمعه")
+from .scheduler import find_conflicts
 
 
 def day_key(value):
     """Day names compare without spaces / ZWNJ («پنج‌شنبه» == «پنجشنبه»)."""
     return str(value).replace("\u200c", "").replace(" ", "")
 
-
-def week_rows(plan):
-    """``[(day, [(start, end, course name, parity), …])]`` for the days with classes."""
-    rows = []
-    for day in WEEK_DAYS:
-        items = sorted(
-            (s["start_time"].strftime("%H:%M"), s["end_time"].strftime("%H:%M"),
-             o["course_name"], s["week_parity"] or "")
-            for o in plan for s in o["sessions"] if day_key(s["day"]) == day_key(day))
-        if items:
-            rows.append((day, items))
-    return rows
 
 NODE_LIMIT = 150_000
 PRIORITIES = ("days", "gaps", "exams")
