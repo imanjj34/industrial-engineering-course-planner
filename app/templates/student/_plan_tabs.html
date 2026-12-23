@@ -1,0 +1,30 @@
+<div class="card border-0 mb-3"><div class="card-body p-3 d-flex flex-wrap align-items-center gap-2">
+  <a class="btn btn-primary" href="{{ url_for('student.generate_plans') }}">✨ تولید خودکار برنامه</a>
+  <form method="post" action="{{ url_for('student.manage_plans') }}" class="d-flex flex-wrap gap-2">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <input type="hidden" name="action" value="open">
+    {% for plan in plan_tabs %}
+    <button class="btn btn-sm {{ 'btn-secondary' if plan.id == active_plan_id else 'btn-outline-secondary' }}" type="submit" name="plan_id" value="{{ plan.id }}" {% if plan.id == active_plan_id %}aria-current="true"{% endif %}>{{ plan.name }}</button>
+    {% endfor %}
+  </form>
+  <form method="post" action="{{ url_for('student.manage_plans') }}" class="d-flex gap-2">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <input type="hidden" name="plan_id" value="{{ active_plan_id or '' }}">
+    {% if plan_tabs|length < max_plans %}
+    <button class="btn btn-outline-primary btn-sm" type="submit" name="action" value="new">+ برنامهٔ خالی</button>
+    <button class="btn btn-outline-primary btn-sm" type="submit" name="action" value="copy">کپی</button>
+    {% endif %}
+  </form>
+  {% if active_plan_id %}
+  <details class="small">
+    <summary>تغییر نام یا حذف</summary>
+    <form method="post" action="{{ url_for('student.manage_plans') }}" class="d-flex flex-wrap gap-2 mt-2">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <input type="hidden" name="plan_id" value="{{ active_plan_id }}">
+      <input class="form-control form-control-sm w-auto" name="name" maxlength="60" placeholder="نام جدید" aria-label="نام جدید برنامه">
+      <button class="btn btn-outline-secondary btn-sm" type="submit" name="action" value="rename">تغییر نام</button>
+      <button class="btn btn-outline-danger btn-sm" type="submit" name="action" value="delete">حذف این برنامه</button>
+    </form>
+  </details>
+  {% endif %}
+</div></div>

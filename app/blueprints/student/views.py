@@ -7,6 +7,7 @@ from functools import wraps
 
 import jdatetime
 from flask import (
+    abort,
     current_app,
     flash,
     jsonify,
@@ -342,6 +343,13 @@ def planner():
         .order_by(DraftPlan.updated_at.desc(), DraftPlan.id.desc())
         .first()
     )
+    plan_id = (request.form.get("plan_id") or "") if request.method == "POST" else ""
+    if plan_id:
+        # save into the plan this page was showing, even if another tab switched plans
+        draft = DraftPlan.query.filter_by(
+            id=int(plan_id) if plan_id.isdecimal() else 0, student_code=student_code).first()
+        if draft is None:
+            abort(409)
     saved_data = draft.plan_data if draft and isinstance(draft.plan_data, dict) else {}
     saved_ids = {
         item
@@ -450,7 +458,7 @@ def planner():
             if offering_data[offering_id]["course_code"] in resolved_codes
         ]
         if draft is None:
-            draft = DraftPlan(student_code=student_code, name="پیش‌نویس")
+            draft = DraftPlan(student_code=student_code, name="برنامه 1")
             db.session.add(draft)
         draft.plan_data = {
             "offering_ids": selection,
@@ -1058,4 +1066,4 @@ def _weekly_schedule(selected):
     return schedule, other_days
 
 
-from . import preliminary  # noqa: E402,F401  (registers the preliminary routes)
+from . import plans, preliminary  # noqa: E402,F401  (register their routes)
