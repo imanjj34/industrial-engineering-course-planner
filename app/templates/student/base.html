@@ -7,7 +7,7 @@
 <body>
   <nav class="app-nav mb-4" aria-label="منوی اصلی">
     <div class="container d-flex flex-wrap align-items-center justify-content-between gap-2 py-2">
-      <a class="brand" href="{{ url_for('student.home' if session.get('student_code') else 'student.login') }}">{{ site.title }}</a>
+      <a class="brand" href="{{ url_for('student.home' if session.get('student_code') else 'student.login') }}"><img class="brand-icon" src="{{ url_for('static', filename='img/icon.svg', v=1) }}" alt="" width="32" height="32"> {{ site.title }}</a>
       {% if session.get('student_code') %}
       <div class="nav-links" id="nav-links">
         <a href="{{ url_for('student.home') }}">صفحه اصلی</a>
