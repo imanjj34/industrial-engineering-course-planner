@@ -12,7 +12,7 @@ from ...extensions import db, limiter
 from ...models import Dependency, DraftPlan, Offering, Student
 from ...services.generator import PRIORITIES, blocking_courses, fits_time, generate
 from ...services.majors import gender_allows, needs_setup
-from ...services.registration import PRELIMINARY, current_phase, current_plan
+from ...services.registration import current_plan, main_registration_open
 from ...services.rules import (
     MAX_UNITS, alternative_warnings, available_courses, resolve_selection, total_units,
 )
@@ -136,8 +136,8 @@ def _default_courses(student_code, groups):
 def _gate(student):
     if needs_setup(student):
         return _redirect_to_choose_major()
-    if current_phase() == PRELIMINARY:
-        flash("الان مرحلهٔ ثبت‌نام مقدماتی است.", "warning")
+    if not main_registration_open():
+        flash("ثبت‌نام اصلی الان باز نیست.", "warning")
         return redirect(url_for("student.preliminary"))
     if _chart_id(student) is None:
         return _redirect_to_choose_chart()

@@ -41,7 +41,7 @@ from ...services.charts import (
 )
 from ...services.excel_import import ExcelImportError, import_courses_workbook
 from ...services.majors import DEFAULT_MAJOR_TITLE
-from ...services.registration import PHASES, current_phase, set_phase
+from ...services.registration import main_registration_open, set_main_registration_open
 from ...services.schedule_import import (
     MODE_MERGE,
     MODE_REPLACE,
@@ -414,15 +414,18 @@ def settings():
         enabled = request.form.get("guest_mode") == "on"
         set_setting(GUEST_MODE_KEY, "1" if enabled else "0")
         set_setting(AUTOSAVE_KEY, raw)
-        phase = request.form.get("registration_phase")
-        if phase in PHASES:
-            set_phase(phase)
-        flash("تنظیمات ذخیره شد؛ ورود مهمان " + ("روشن است." if enabled else "خاموش است."), "success")
+        main_open = request.form.get("main_registration_open") == "on"
+        set_main_registration_open(main_open)
+        flash(
+            "تنظیمات ذخیره شد؛ ورود مهمان " + ("روشن" if enabled else "خاموش")
+            + " و ثبت‌نام اصلی " + ("باز" if main_open else "بسته") + " است.",
+            "success",
+        )
         return redirect(url_for("admin.settings"))
     guests = Student.query.filter_by(is_guest=True).count()
     return render_template(
         "admin/settings.html",
-        phase=current_phase(),
+        main_open=main_registration_open(),
         guest_mode=guest_mode_enabled(),
         guest_count=guests,
         autosave_seconds=autosave_seconds(),

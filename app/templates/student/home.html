@@ -29,14 +29,17 @@
       <a class="card border-0 text-decoration-none" href="{{ url_for('student.profile') }}">
         <div class="card-body"><h2 class="h6 mb-1">۱. اطلاعات تحصیلی</h2>
 </div></a>
-      {% if reg_phase == "preliminary" %}
       <a class="card border-0 text-decoration-none" href="{{ url_for('student.preliminary') }}">
         <div class="card-body"><h2 class="h6">۲. ثبت‌نام مقدماتی <span class="badge text-bg-success fw-normal">باز است</span></h2>
 </div></a>
-      {% else %}
+      {% if main_registration_open %}
       <a class="card border-0 text-decoration-none" href="{{ url_for('student.planner') }}">
-        <div class="card-body"><h2 class="h6">۲. ثبت‌نام اصلی <span class="badge text-bg-success fw-normal">باز است</span></h2>
+        <div class="card-body"><h2 class="h6">۳. ثبت‌نام اصلی <span class="badge text-bg-success fw-normal">باز است</span></h2>
 </div></a>
+      {% else %}
+      <section class="card border-0" aria-disabled="true">
+        <div class="card-body"><h2 class="h6 text-secondary">۳. ثبت‌نام اصلی <span class="badge text-bg-secondary fw-normal">بسته است</span></h2>
+</div></section>
       {% endif %}
       <section class="card border-0" aria-labelledby="major-title">
         <div class="card-body">

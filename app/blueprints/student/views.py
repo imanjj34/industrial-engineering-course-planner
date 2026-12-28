@@ -41,7 +41,7 @@ from ...services.charts import (
     student_chart,
 )
 from ...services.course_types import TYPE_ORDER, course_type_info
-from ...services.registration import PRELIMINARY, current_phase, current_plan
+from ...services.registration import current_plan, main_registration_open
 from ...services.tracks import chart_tracks, spec_requirement, student_courses, student_track
 from ...services.majors import (
     GENDERS,
@@ -306,8 +306,8 @@ def planner():
     student = db.session.get(Student, student_code)
     if needs_setup(student):
         return _redirect_to_choose_major()
-    if current_phase() == PRELIMINARY:
-        flash("الان مرحلهٔ ثبت‌نام مقدماتی است؛ ثبت‌نام اصلی هنوز باز نشده است.", "warning")
+    if not main_registration_open():
+        flash("ثبت‌نام اصلی الان باز نیست؛ ثبت‌نام مقدماتی همیشه باز است.", "warning")
         return redirect(url_for("student.preliminary"))
     chart_id = _chart_id(student)
     if chart_id is None:

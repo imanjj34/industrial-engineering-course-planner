@@ -27,9 +27,11 @@ def site(app):
         db.session.commit()
 
 
-def set_phase(client, phase):
-    client.post("/admin/settings", data={"csrf_token": token(client, "/admin/settings"),
-                                         "autosave_seconds": "1", "registration_phase": phase})
+def set_main_open(client, is_open):
+    data = {"csrf_token": token(client, "/admin/settings"), "autosave_seconds": "1"}
+    if is_open:
+        data["main_registration_open"] = "on"
+    client.post("/admin/settings", data=data)
 
 
 def save(client, courses, current=()):
@@ -43,20 +45,23 @@ def codes(app):
         return db.session.get(PreliminaryPlan, "40312345").course_codes
 
 
-def test_only_one_phase_is_open(app):
+def test_preliminary_is_always_open_and_main_is_toggled_by_admin(app):
     site(app)
     boss, student = admin(app), student_session(app)
-    assert student.get("/preliminary").location.endswith("/home")     # main by default
-    assert student.get("/planner").status_code == 200
-    set_phase(boss, "preliminary")
+    # main registration is open by default, and preliminary is open too
     assert student.get("/preliminary").status_code == 200
+    assert student.get("/planner").status_code == 200
+    set_main_open(boss, False)
+    assert student.get("/preliminary").status_code == 200     # still open
     assert student.get("/planner").location.endswith("/preliminary")
     assert "ثبت‌نام اصلی (بسته)" in student.get("/home").get_data(as_text=True)
+    set_main_open(boss, True)
+    assert student.get("/preliminary").status_code == 200
+    assert student.get("/planner").status_code == 200
 
 
 def test_courses_being_taken_unlock_next_term_and_order_is_by_term(app):
     site(app)
-    set_phase(admin(app), "preliminary")
     student = student_session(app)
     save(student, ["1000002"])                              # prerequisite not met
     assert codes(app) == []
@@ -68,7 +73,6 @@ def test_courses_being_taken_unlock_next_term_and_order_is_by_term(app):
 
 def test_substitutes_and_unit_limit(app):
     site(app)
-    set_phase(admin(app), "preliminary")
     student = student_session(app)
     save(student, ["1000004", "1000005"])
     assert codes(app) == ["1000004"]
@@ -76,13 +80,13 @@ def test_substitutes_and_unit_limit(app):
     assert "ذخیره نشد" in page and codes(app) == ["1000004"]
 
 
-def test_main_phase_puts_the_preliminary_list_first_and_new_round_starts_empty(app):
+def test_main_registration_puts_the_preliminary_list_first_and_list_persists(app):
     site(app)
     boss = admin(app)
-    set_phase(boss, "preliminary")
+    set_main_open(boss, False)
     student = student_session(app)
     save(student, ["1000002", "1000004"], current=["1000001"])
-    set_phase(boss, "main")
+    set_main_open(boss, True)
     with app.app_context():
         from app.models import PassedCourse
         db.session.add(PassedCourse(student_code="40312345", course_code="1000001"))
@@ -90,8 +94,9 @@ def test_main_phase_puts_the_preliminary_list_first_and_new_round_starts_empty(a
     page = student.get("/planner").get_data(as_text=True)
     assert "درس‌های فهرست مقدماتی شما" in page
     assert "قرآن: این ترم گروهی برای آن ارائه نشده است" in page
-    set_phase(boss, "preliminary")
-    assert 'value="1000004" data-units="2" checked' not in " ".join(
+    # closing main again does not clear the preliminary list
+    set_main_open(boss, False)
+    assert 'value="1000004" data-units="2" checked' in " ".join(
         student.get("/preliminary").get_data(as_text=True).split())
 
 

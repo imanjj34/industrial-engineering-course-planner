@@ -8,7 +8,12 @@ from ...extensions import db, limiter
 from ...models import Chart, Dependency, DraftPlan, Offering, PreliminaryPlan, Student
 from ...services.course_types import TYPE_ORDER
 from ...services.majors import needs_setup
-from ...services.registration import PRELIMINARY, current_cycle, current_phase, current_plan
+from ...services.registration import (
+    current_cycle,
+    current_phase,
+    current_plan,
+    main_registration_open,
+)
 from ...services.rules import MAX_UNITS, available_courses, resolve_selection, total_units
 from ...services.tracks import student_courses
 from . import student_bp
@@ -33,7 +38,11 @@ def _phase_and_welcome():
         if student.chart_id is not None:
             query = query.filter(Chart.id == student.chart_id)
         welcome = {"updated_at": query.scalar()}
-    return {"reg_phase": current_phase(), "welcome": welcome}
+    return {
+        "reg_phase": current_phase(),
+        "main_registration_open": main_registration_open(),
+        "welcome": welcome,
+    }
 
 
 @student_bp.post("/welcome")
@@ -73,9 +82,8 @@ def _running_courses_from_last_plan(student_code, chart_id):
 @limiter.limit("60 per minute", methods=("POST",))
 def preliminary():
     student = db.session.get(Student, session["student_code"])
-    if current_phase() != PRELIMINARY:
-        flash("ثبت‌نام مقدماتی الان باز نیست.", "warning")
-        return redirect(url_for("student.home"))
+    # Preliminary registration is always open; only main registration
+    # (the planner) can be closed by the admin.
     if needs_setup(student):
         return _redirect_to_choose_major()
     chart_id = _chart_id(student)
