@@ -178,7 +178,11 @@ body:has(.welcome-backdrop) { overflow: hidden; }
   border-radius: var(--bs-border-radius); background: var(--bs-tertiary-bg); font-size: .85rem; margin-bottom: .75rem; }
 
 /* preliminary registration */
-.prelim-item label { cursor: pointer; }
+.prelim-item label, .current-item label, .marked-item label { cursor: pointer; }
+.current-item label:has(input:checked), .prelim-item label:has(input:checked) {
+  outline: 2px solid var(--app-primary); outline-offset: -2px;
+}
+.marked-item .course-card { outline: 2px dashed var(--app-danger); outline-offset: -2px; }
 .prelim-bar { position: sticky; top: .5rem; z-index: 5; box-shadow: 0 .25rem 1rem rgba(0,0,0,.08); }
 @media print {
   .no-print, .app-nav, footer, .prelim-unchecked, .welcome-backdrop, .alert { display: none !important; }

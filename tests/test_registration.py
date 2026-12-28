@@ -34,10 +34,17 @@ def set_main_open(client, is_open):
     client.post("/admin/settings", data=data)
 
 
-def save(client, courses, current=()):
+def save_current(client, current=()):
     return client.post("/preliminary", data={
-        "csrf_token": token(client, "/home"), "course": list(courses), "current": list(current)},
-        follow_redirects=True)
+        "csrf_token": token(client, "/home"), "action": "save_current",
+        "current": list(current)}, follow_redirects=True)
+
+
+def save(client, courses, current=()):
+    save_current(client, current)
+    return client.post("/preliminary", data={
+        "csrf_token": token(client, "/home"), "action": "save_list",
+        "course": list(courses)}, follow_redirects=True)
 
 
 def codes(app):
@@ -115,3 +122,37 @@ def test_welcome_window_is_shown_once_per_student_code(app):
     assert "متوجه شدم" not in other.get("/home").get_data(as_text=True)
     with app.app_context():
         assert db.session.get(Student, "40300009").welcomed_at is not None
+
+
+def test_current_courses_are_asked_first_then_editable(app):
+    site(app)
+    student = student_session(app)
+    page = student.get("/preliminary").get_data(as_text=True)
+    # step 1 only: current-course cards, no eligible list yet
+    assert "گام ۱: درس‌هایی که این ترم می‌گذرانم" in page
+    assert 'name="current" value="1000001"' in " ".join(page.split())
+    assert "ذخیره و ادامه" in page and "ذخیرهٔ فهرست" not in page
+    assert "ویرایش دروس در حال گذراندن" not in page
+    # saving no current course is a valid answer and is not asked again
+    page = save_current(student, []).get_data(as_text=True)
+    assert "ویرایش دروس در حال گذراندن" in page and "ذخیرهٔ فهرست" in page
+    assert "گام ۱" not in student.get("/preliminary").get_data(as_text=True)
+    # editing reopens the cards with the saved choice checked
+    save_current(student, ["1000001"])
+    page = student.get("/preliminary?edit_current=1").get_data(as_text=True)
+    assert "ویرایش دروس در حال گذراندن" in page and "انصراف" in page
+    assert 'name="current" value="1000001" data-units="3" checked' in " ".join(page.split())
+
+
+def test_editing_current_courses_marks_now_ineligible_picks(app):
+    site(app)
+    student = student_session(app)
+    save(student, ["1000002"], current=["1000001"])     # ریاضی ۲ unlocked by ریاضی ۱
+    assert codes(app) == ["1000002"]
+    page = save_current(student, []).get_data(as_text=True)
+    assert "هشدار" in page and "علامت زده شدند" in page and "ریاضی ۲" in page
+    assert "دیگر قابل اخذ نیست" in page
+    assert codes(app) == ["1000002"]                    # kept, marked, not dropped
+    # the student removes it by unchecking and saving the list
+    save(student, [], current=[])
+    assert codes(app) == []
