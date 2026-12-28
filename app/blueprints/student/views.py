@@ -87,6 +87,10 @@ def student_required(view):
             # remember where they wanted to go (only for plain page views)
             target = request.full_path.rstrip("?") if request.method == "GET" else None
             return redirect(url_for("student.login", next=target) if target else url_for("student.login"))
+        if not session.get("guest"):
+            # Keep the student logged in across browser restarts; this also
+            # upgrades sessions created before permanent cookies existed.
+            session.permanent = True
         return view(*args, **kwargs)
 
     return wrapped
@@ -122,6 +126,7 @@ def login():
             flash("کد دانشجویی باید دقیقاً ۸ رقم باشد.", "danger")
         else:
             session.clear()
+            session.permanent = True     # survive closing the browser (30 days)
             session["student_code"] = student_code
             student = db.session.get(Student, student_code)
             if student is None:

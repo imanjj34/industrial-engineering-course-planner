@@ -362,6 +362,103 @@
   const showUnavailable = $("show-unavailable");
   const unavailableSection = $("unavailable-section");
 
+  // When a filter (hiding clashing groups, or one instructor) leaves a
+  // single group, show the course like a one-group course -- a switch, not
+  // a drop-down list. The real radio stays in the hidden menu, so form
+  // submission, autosave and the preferred-instructor select keep working;
+  // the switch just mirrors that radio.
+  function renderFilteredSingle(col, choices, visibleChoices, hiddenInCourse, hideForCourse) {
+    const menu = col.querySelector(".group-menu");
+    if (!menu) return;                       // a genuine one-group course
+    let single = col.querySelector(".filtered-single");
+    const show = choices.length > 1 && visibleChoices.length === 1;
+    menu.hidden = show;
+    if (!show) {
+      if (single) single.hidden = true;
+      return;
+    }
+    const choice = visibleChoices[0];
+    const offering = offerings[choice.dataset.offering];
+    const radio = choice.querySelector(".offering-radio");
+    if (!offering || !radio) { menu.hidden = false; return; }
+
+    if (!single) {
+      single = el("div", "filtered-single");
+      const box = el("div", "single-group");
+      const text = el("div", "single-text");
+      const label = el("label", "course-switch");
+      label.title = "افزودن به برنامه";
+      const toggle = el("input", "filtered-single-switch");
+      toggle.type = "checkbox";
+      toggle.setAttribute("role", "switch");
+      label.append(toggle, el("span", "switch-ui"));
+      label.querySelector(".switch-ui").setAttribute("aria-hidden", "true");
+      box.append(text, label);
+
+      const foot = el("div", "d-flex flex-wrap align-items-center gap-2 mt-2");
+      const note = el("span", "small text-secondary filtered-single-note");
+      note.setAttribute("aria-live", "polite");
+      const filterLabel = el("label", "form-check small mb-0 filtered-single-filter");
+      const filterBox = el("input", "form-check-input filtered-single-hide");
+      filterBox.type = "checkbox";
+      filterLabel.append(filterBox, el("span", "form-check-label", "پنهان کردن گروه‌های متداخل این درس"));
+      foot.append(note, filterLabel);
+      single.append(box, foot);
+      menu.after(single);
+
+      toggle.addEventListener("change", () => {
+        const target = single._radio;
+        if (!target) return;
+        if (toggle.checked) {
+          target.checked = true;
+        } else {
+          const none = col.querySelector('.offering-radio[type="radio"][value=""]');
+          if (none) none.checked = true;
+        }
+        target.dispatchEvent(new Event("change", { bubbles: true }));
+      });
+      filterBox.addEventListener("change", () => {
+        const perCourse = col.querySelector(".course-hide-conflicts");
+        if (perCourse) perCourse.checked = filterBox.checked;
+        applyFilters(selectedOfferings());
+      });
+    }
+
+    single.hidden = false;
+    single._radio = radio;
+    const info = describe(offering);
+    const text = single.querySelector(".single-text");
+    text.replaceChildren(
+      el("strong", "", `فقط یک گروه: ${info.title}`),
+      document.createTextNode(` · ${offering.instructor} `),
+    );
+    const badge = choice.querySelector(".badge");
+    if (badge) text.append(badge.cloneNode(true));
+    const line = el("span", "d-block small text-secondary");
+    info.when.forEach((when, index) => {
+      if (index) line.append(document.createTextNode("، "));
+      line.append(el("span", "text-nowrap", when));
+    });
+    text.append(line);
+    offering.exams.forEach((exam) => {
+      text.append(el("span", "d-block small text-secondary",
+        `امتحان: ${exam.date_fa} · ${exam.start} تا ${exam.end}`));
+    });
+
+    const toggle = single.querySelector(".filtered-single-switch");
+    toggle.checked = radio.checked;
+    toggle.disabled = radio.disabled;
+    toggle.setAttribute("aria-label", `افزودن «${offering.course_name}» به برنامه`);
+    single.querySelector(".filtered-single-note").textContent = hiddenInCourse
+      ? `${hiddenInCourse} گروه متداخل پنهان شد.`
+      : `${choices.length - 1} گروه دیگر با فیلتر پنهان شد.`;
+    // the per-course filter checkbox lives inside the hidden menu, so keep
+    // a visible copy here; the global filter control is already on screen
+    const filterLabel = single.querySelector(".filtered-single-filter");
+    filterLabel.hidden = !hideForCourse;
+    single.querySelector(".filtered-single-hide").checked = hideForCourse;
+  }
+
   function applyFilters(chosen) {
     let hiddenGroups = 0;
     document.querySelectorAll(".planner-course-col").forEach((col) => {
@@ -369,6 +466,7 @@
       const hideForCourse = Boolean(perCourse && perCourse.checked);
       const hideGlobally = Boolean(hideConflicts && hideConflicts.checked);
       const choices = [...col.querySelectorAll(".offering-choice[data-offering]")];
+      const visibleChoices = [];
       let visible = 0;
       let hiddenInCourse = 0;
       choices.forEach((choice) => {
@@ -382,7 +480,7 @@
           }
         }
         choice.hidden = hide;
-        if (!hide) visible += 1;
+        if (!hide) { visible += 1; visibleChoices.push(choice); }
       });
       hiddenGroups += hiddenInCourse;
       const note = col.querySelector(".course-hidden-count");
@@ -391,6 +489,7 @@
           ? (hiddenInCourse ? `${hiddenInCourse} گروه پنهان شد.` : "گروه متداخلی وجود ندارد.")
           : "";
       }
+      renderFilteredSingle(col, choices, visibleChoices, hiddenInCourse, hideForCourse);
       const hasChoice = col.querySelector(".offering-radio:checked")?.value;
       // only the global filters remove a whole course card; a per-course filter keeps its card
       const emptyCourse = !hasChoice && visible === 0 && (hideGlobally || (instructorFilter && instructorFilter.value));
@@ -488,7 +587,7 @@
   form.addEventListener("change", (event) => {
     if (!event.target.classList.contains("offering-radio") && !event.target.classList.contains("preferred-instructor")) return;
     const menu = event.target.closest("details");
-    if (menu && event.target.classList.contains("offering-radio")) closeDetailsAnimated(menu);
+    if (menu && !menu.hidden && event.target.classList.contains("offering-radio")) closeDetailsAnimated(menu);
     if (event.target.classList.contains("offering-radio")) refresh();
     setStatus("تغییرات…", "text-bg-secondary");
     clearTimeout(saveTimer);

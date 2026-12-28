@@ -1,4 +1,5 @@
 import os
+from datetime import timedelta
 
 
 def _env_bool(name, default=False):
@@ -35,6 +36,12 @@ class Config:
     ADMIN_REQUIRE_HTTPS = _env_bool("ADMIN_REQUIRE_HTTPS", default=True)
     TRUST_PROXY = _env_bool("TRUST_PROXY", default=_ON_RAILWAY)
     HSTS_SECONDS = int(os.environ.get("HSTS_SECONDS", 0))
+    # Student logins are permanent sessions (see student login): the cookie
+    # survives closing the browser for this long. Admin and guest sessions
+    # stay browser-session cookies.
+    PERMANENT_SESSION_LIFETIME = timedelta(
+        days=int(os.environ.get("SESSION_LIFETIME_DAYS", "30"))
+    )
     SESSION_COOKIE_HTTPONLY = True
     SESSION_COOKIE_SAMESITE = "Lax"
     SESSION_COOKIE_SECURE = _env_bool("SESSION_COOKIE_SECURE", default=_ON_RAILWAY)

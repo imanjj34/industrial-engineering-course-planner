@@ -75,8 +75,10 @@ def test_student_login_validates_code_and_uses_a_fresh_secure_session(student_ap
     assert response.location.endswith("/home")
     assert "HttpOnly" in response.headers["Set-Cookie"]
     assert "SameSite=Lax" in response.headers["Set-Cookie"]
+    # permanent cookie: survives closing the browser (30 days by default)
+    assert "Expires=" in response.headers["Set-Cookie"]
     with client.session_transaction() as browser_session:
-        assert dict(browser_session) == {"student_code": "12345678"}
+        assert dict(browser_session) == {"student_code": "12345678", "_permanent": True}
     with student_app.app_context():
         student = db.session.get(Student, "12345678")
         assert student.current_term is None and student.chart_id == 1
