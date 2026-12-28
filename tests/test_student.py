@@ -558,13 +558,13 @@ def test_guest_mode_is_off_by_default_and_creates_a_temporary_account(student_ap
     page = client.get("/login").get_data(as_text=True)
     assert "ورود به‌عنوان مهمان" not in page
     # the login page explains that data is stored under the student code
-    assert "ورود بدون رمز است" in page and "هرکس کد دانشجویی شما را" in page
+    assert "ورود بدون رمز است" in page and "هرکس کد را داشته باشد" in page
     denied = client.post("/guest", data={"csrf_token": csrf_token(client)})
     assert denied.status_code == 302 and denied.location.endswith("/login")
     with student_app.app_context():
         set_setting("guest_mode", "1")
     page = client.get("/login").get_data(as_text=True)
-    assert "ورود به‌عنوان مهمان" in page and "سقف زمانی ندارد" in page
+    assert "ورود به‌عنوان مهمان" in page and "فقط با همین مرورگر" in page
     ok = client.post("/guest", data={"csrf_token": csrf_token(client)})
     assert "Expires=" in ok.headers["Set-Cookie"]      # guest cookie persists too
     assert ok.status_code == 302

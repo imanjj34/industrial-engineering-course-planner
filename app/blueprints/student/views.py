@@ -170,7 +170,7 @@ def guest_login():
     session.permanent = True     # same 30-day cookie as a student login
     session["student_code"] = code
     session["guest"] = True
-    flash("به‌عنوان مهمان وارد شدید؛ اطلاعات شما فقط با همین مرورگر در دسترس است و با خروج پاک می‌شود.", "info")
+    flash("به‌عنوان مهمان وارد شدید.", "info")
     guest = db.session.get(Student, code)
     if needs_setup(guest):
         return redirect(url_for("student.home"))

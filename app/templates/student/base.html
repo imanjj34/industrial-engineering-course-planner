@@ -47,7 +47,7 @@
   </nav>
   <main class="{% block main_class %}container{% endblock %} pb-4">
     {% if session.get('guest') %}
-    <div class="alert alert-secondary py-2" role="status">حالت مهمان: اطلاعات شما فقط با همین مرورگر در دسترس است، سقف زمانی ندارد و با خروج پاک می‌شود.</div>
+    <div class="alert alert-secondary py-2" role="status">حالت مهمان: فقط با همین مرورگر؛ با خروج پاک می‌شود.</div>
     {% endif %}
     {% with messages = get_flashed_messages(with_categories=true) %}
       {% for category, message in messages %}
