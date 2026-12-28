@@ -16,7 +16,7 @@
           <!-- {% if site.contact_email %}<li>{{ site.contact_label }}: <a href="mailto:{{ site.contact_email }}"><bdi>{{ site.contact_email }}</bdi></a></li>{% endif %} -->
           {% if site.contact_url %}<li><a href="{{ site.contact_url }}" rel="noopener">{{ site.contact_label }}</a></li>{% endif %}
           {% if site.developer_name %}<li>توسعه‌دهنده: {{ site.developer_name }}</li>{% endif %}
-          {% if site.developer_email %}<li>ایمیل توسعه‌دهنده: <a href="mailto:{{ site.developer_email }}"><bdi>{{ site.developer_email }}</bdi></a></li>{% endif %}
+          {% if site.developer_email %}<li>ایمیل: <a href="mailto:{{ site.developer_email }}"><bdi>{{ site.developer_email }}</bdi></a></li>{% endif %}
           {% if site.developer_telegram %}<li>تلگرام: <a href="https://t.me/{{ site.developer_telegram|replace('@', '') }}" rel="noopener"><bdi>{{ site.developer_telegram }}</bdi></a></li>{% endif %}
         </ul>
         
