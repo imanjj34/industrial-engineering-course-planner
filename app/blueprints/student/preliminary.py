@@ -94,7 +94,21 @@ def preliminary():
     by_code = {course.code: course for course in courses}
     dependencies = Dependency.query.filter_by(chart_id=chart_id).all()
     context = _student_rule_context(student)
-    passed = context["passed"]
+    passed = context["passed"]          # equivalents already expanded into this
+    # What may be taken *this* term: not passed, not replaced by a passed
+    # equivalent/substitute, prerequisites already passed, and mandatory
+    # entry conditions (minimum term / units) met at the student's
+    # current term -- not next term's.
+    current_availability = available_courses(
+        courses,
+        dependencies,
+        passed,
+        conditions=context["conditions"],
+        passed_units=context["passed_units"],
+        current_term=context["current_term"],
+        alternatives=context["alternatives"],
+    )
+    current_eligible_codes = {course.code for course in current_availability.courses}
     plan = current_plan(student.student_code)
     # A saved plan means the current-courses question is already answered
     # (possibly with "none"); until then only that first step is shown and
@@ -122,7 +136,11 @@ def preliminary():
     else:
         guessed = _running_courses_from_last_plan(student.student_code, chart_id)
         running, chosen = guessed, []
-    running = {code for code in running if code in by_code and code not in passed}
+    rejected_current = [
+        code for code in dict.fromkeys(running)
+        if code in by_code and code not in current_eligible_codes
+    ]
+    running = {code for code in running if code in current_eligible_codes}
 
     # courses being taken this term count as passed for next term's prerequisites
     passed_next = passed | running
@@ -174,6 +192,13 @@ def preliminary():
         # Keep the saved list as it was (a stale-cycle row starts empty).
         save_row(previously_saved)
         flash("درس‌های در حال گذراندن ذخیره شد.", "success")
+        if rejected_current:
+            names = "، ".join(by_code[code].name for code in rejected_current)
+            flash(
+                f"این درس‌ها در فهرست در حال گذراندن ذخیره نشدند، چون گذرانده یا معادلشان "
+                f"گذرانده شده، یا پیش‌نیاز و حداقل ترمشان رعایت نشده است: {names}.",
+                "warning",
+            )
         if marked_codes:
             names = "، ".join(by_code[code].name for code in marked_codes)
             flash(
@@ -219,7 +244,7 @@ def preliminary():
     term_groups = {}
     for course in eligible:
         term_groups.setdefault(course.term_number, []).append(course)
-    running_choices = sorted((c for c in courses if c.code not in passed), key=_by_term)
+    running_choices = sorted(current_availability.courses, key=_by_term)
     running_term_groups = {}
     for course in running_choices:
         running_term_groups.setdefault(course.term_number, []).append(course)

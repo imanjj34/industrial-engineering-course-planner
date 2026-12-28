@@ -2,7 +2,8 @@ from datetime import time
 
 from app.extensions import db
 from app.models import (
-    Chart, Course, CourseAlternative, Dependency, Offering, PreliminaryPlan, Session, Student,
+    Chart, Course, CourseAlternative, CourseCondition, CourseEquivalent, Dependency,
+    Offering, PassedCourse, PreliminaryPlan, Session, Student,
 )
 from tests.test_tracks import admin, app, student_session, token  # noqa: F401
 
@@ -156,3 +157,35 @@ def test_editing_current_courses_marks_now_ineligible_picks(app):
     # the student removes it by unchecking and saving the list
     save(student, [], current=[])
     assert codes(app) == []
+
+
+def test_current_choices_respect_equivalents_prereqs_and_min_term(app):
+    site(app)
+    student = student_session(app)
+    with app.app_context():
+        # قرآن passed: نهج (its substitute) must not be offered as current,
+        # and درس سنگین counts as passed through its equivalent قرآن.
+        db.session.add(PassedCourse(student_code="40312345", course_code="1000004"))
+        db.session.add(CourseEquivalent(
+            chart_id=1, course_code="1000006", equivalent_codes="1000004"))
+        # ریاضی ۱ needs term 5; the student is in term 2.
+        db.session.add(CourseCondition(
+            chart_id=1, course_code="1000001", kind="min_term", value=5, mandatory=True))
+        db.session.get(Student, "40312345").current_term = 2
+        db.session.commit()
+    page = " ".join(student.get("/preliminary").get_data(as_text=True).split())
+    for code in ("1000001", "1000002", "1000003", "1000004", "1000005", "1000006"):
+        assert f'name="current" value="{code}"' not in page
+    with app.app_context():
+        db.session.get(Student, "40312345").current_term = 5
+        db.session.commit()
+    page = " ".join(student.get("/preliminary").get_data(as_text=True).split())
+    assert 'name="current" value="1000001"' in page          # minimum term now met
+    assert 'name="current" value="1000002"' not in page      # prerequisite not passed
+    assert 'name="current" value="1000005"' not in page      # substitute already passed
+    assert 'name="current" value="1000006"' not in page      # equivalent already passed
+    # the server rejects ineligible current courses even if submitted directly
+    page = save_current(student, ["1000001", "1000002", "1000005"]).get_data(as_text=True)
+    assert "ذخیره نشدند" in page
+    with app.app_context():
+        assert db.session.get(PreliminaryPlan, "40312345").current_codes == ["1000001"]
