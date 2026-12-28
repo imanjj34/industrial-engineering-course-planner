@@ -555,13 +555,18 @@ def test_guest_mode_is_off_by_default_and_creates_a_temporary_account(student_ap
     from app.services.charts import set_setting
 
     client = student_app.test_client()
-    assert "ورود به‌عنوان مهمان" not in client.get("/login").get_data(as_text=True)
+    page = client.get("/login").get_data(as_text=True)
+    assert "ورود به‌عنوان مهمان" not in page
+    # the login page explains that data is stored under the student code
+    assert "ورود بدون رمز است" in page and "هرکس کد دانشجویی شما را" in page
     denied = client.post("/guest", data={"csrf_token": csrf_token(client)})
     assert denied.status_code == 302 and denied.location.endswith("/login")
     with student_app.app_context():
         set_setting("guest_mode", "1")
-    assert "ورود به‌عنوان مهمان" in client.get("/login").get_data(as_text=True)
+    page = client.get("/login").get_data(as_text=True)
+    assert "ورود به‌عنوان مهمان" in page and "سقف زمانی ندارد" in page
     ok = client.post("/guest", data={"csrf_token": csrf_token(client)})
+    assert "Expires=" in ok.headers["Set-Cookie"]      # guest cookie persists too
     assert ok.status_code == 302
     with student_app.app_context():
         guest = Student.query.filter_by(is_guest=True).one()
@@ -575,7 +580,7 @@ def test_guest_mode_is_off_by_default_and_creates_a_temporary_account(student_ap
         assert Student.query.filter_by(is_guest=True).count() == 0   # deleted on logout
 
 
-def test_old_guest_accounts_are_purged_on_the_next_guest_login(student_app):
+def test_guest_accounts_have_no_time_cap(student_app):
     from datetime import datetime, timedelta
 
     from app.services.charts import set_setting
@@ -589,8 +594,9 @@ def test_old_guest_accounts_are_purged_on_the_next_guest_login(student_app):
     client = student_app.test_client()
     client.post("/guest", data={"csrf_token": csrf_token(client)})
     with student_app.app_context():
-        assert db.session.get(Student, "guest-old") is None
-        assert PassedCourse.query.filter_by(student_code="guest-old").count() == 0
+        # no 24-hour cap any more: the old guest and its data survive
+        assert db.session.get(Student, "guest-old") is not None
+        assert PassedCourse.query.filter_by(student_code="guest-old").count() == 1
 
 
 # ---- /login, "/" redirect, next=, unknown addresses ----

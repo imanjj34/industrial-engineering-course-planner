@@ -73,7 +73,6 @@ from . import student_bp
 
 
 _STUDENT_CODE_PATTERN = re.compile(r"^[0-9]{8}$")
-_GUEST_MAX_AGE = timedelta(hours=24)
 _WEEK_DAYS = ("شنبه", "یکشنبه", "دوشنبه", "سه‌شنبه", "چهارشنبه", "پنجشنبه")
 _DIGIT_TRANSLATION = str.maketrans(
     "۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩", "01234567890123456789"
@@ -87,10 +86,10 @@ def student_required(view):
             # remember where they wanted to go (only for plain page views)
             target = request.full_path.rstrip("?") if request.method == "GET" else None
             return redirect(url_for("student.login", next=target) if target else url_for("student.login"))
-        if not session.get("guest"):
-            # Keep the student logged in across browser restarts; this also
-            # upgrades sessions created before permanent cookies existed.
-            session.permanent = True
+        # Keep the login across browser restarts (students and guests
+        # alike); this also upgrades sessions created before permanent
+        # cookies existed.
+        session.permanent = True
         return view(*args, **kwargs)
 
     return wrapped
@@ -150,11 +149,14 @@ def login():
 @student_bp.post("/guest")
 @limiter.limit("10 per minute")
 def guest_login():
-    """Temporary account without a student code (admin can switch it off)."""
+    """Anonymous account without a student code (admin can switch it off).
+
+    No time cap: the data stays until the guest logs out (which deletes
+    it) or the browser cookie is lost.
+    """
     if not guest_mode_enabled():
         flash("ورود مهمان فعال نیست.", "danger")
         return redirect(url_for("student.login"))
-    _purge_old_guests()
     code = "guest-" + secrets.token_hex(8)
     db.session.add(
         Student(
@@ -165,9 +167,10 @@ def guest_login():
     )
     db.session.commit()
     session.clear()
+    session.permanent = True     # same 30-day cookie as a student login
     session["student_code"] = code
     session["guest"] = True
-    flash("به‌عنوان مهمان وارد شدید؛ اطلاعات شما موقت است و با خروج پاک می‌شود.", "info")
+    flash("به‌عنوان مهمان وارد شدید؛ اطلاعات شما فقط با همین مرورگر در دسترس است و با خروج پاک می‌شود.", "info")
     guest = db.session.get(Student, code)
     if needs_setup(guest):
         return redirect(url_for("student.home"))
@@ -768,13 +771,6 @@ def _delete_student_data(student_code):
     Student.query.filter_by(student_code=student_code).delete(synchronize_session=False)
     db.session.commit()
 
-
-def _purge_old_guests():
-    cutoff = datetime.utcnow() - _GUEST_MAX_AGE
-    for (code,) in db.session.query(Student.student_code).filter(
-        Student.is_guest.is_(True), Student.created_at < cutoff
-    ).all():
-        _delete_student_data(code)
 
 
 def _student_rule_context(student):
