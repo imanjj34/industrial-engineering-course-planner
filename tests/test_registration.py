@@ -189,3 +189,16 @@ def test_current_choices_respect_equivalents_prereqs_and_min_term(app):
     assert "ذخیره نشدند" in page
     with app.app_context():
         assert db.session.get(PreliminaryPlan, "40312345").current_codes == ["1000001"]
+
+
+def test_planner_and_generator_assume_current_courses_are_passed(app):
+    site(app)
+    student = student_session(app)
+    # ریاضی ۱ is being taken now, so ریاضی ۲ (its dependent) is plannable
+    save(student, ["1000002"], current=["1000001"])
+    page = student.get("/planner").get_data(as_text=True)
+    assert "درس‌های فهرست مقدماتی شما" in page and "ریاضی ۲" in page
+    assert "پیش‌نیازهای گذرانده‌نشده: ریاضی ۱" not in page
+    assert "این ترم در حال گذراندن آن هستید" in page     # ریاضی ۱ itself, with reason
+    page = student.get("/planner/generate").get_data(as_text=True)
+    assert 'name="course" value="1000002"' in " ".join(page.split())

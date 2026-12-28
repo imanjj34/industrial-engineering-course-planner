@@ -96,10 +96,11 @@ def _groups_for(student, chart_id):
     courses = {course.code: course for course in student_courses(student, chart_id)}
     dependencies = Dependency.query.filter_by(chart_id=chart_id).all()
     context = _student_rule_context(student)
+    # next-term rules, as in the planner: current courses count as passed
     available = available_courses(
-        courses.values(), dependencies, context["passed"],
-        conditions=context["conditions"], passed_units=context["passed_units"],
-        current_term=context["current_term"], alternatives=context["alternatives"])
+        courses.values(), dependencies, context["passed_next"],
+        conditions=context["conditions"], passed_units=context["passed_units_next"],
+        current_term=context["next_term"], alternatives=context["alternatives"])
     eligible = {course.code for course in available.courses}
     groups = {}
     query = Offering.query.filter(
@@ -116,7 +117,7 @@ def _check_courses(codes, courses, dependencies, context):
     """Same rules as the planner: co-requisites, substitutes, unit ceiling."""
     names = {code: course.name for code, course in courses.items()}
     kept, errors = resolve_selection(
-        [courses[code] for code in codes], dependencies, context["satisfied"], names)
+        [courses[code] for code in codes], dependencies, context["satisfied_next"], names)
     errors = list(errors) + alternative_warnings(codes, context["alternatives"], names)
     if total_units(kept) > MAX_UNITS:
         errors.append(f"جمع واحدها از سقف {MAX_UNITS} بیشتر است.")

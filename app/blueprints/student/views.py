@@ -320,20 +320,24 @@ def planner():
     all_courses = sorted(student_courses(student, chart_id), key=lambda item: item.name)
     dependencies = Dependency.query.filter_by(chart_id=chart_id).all()
     context = _student_rule_context(student)
+    # The planner plans next term: courses being taken this term (saved in
+    # preliminary registration) count as passed, exactly as there.
     passed_codes = context["passed"]
     availability = available_courses(
         all_courses,
         dependencies,
-        passed_codes,
+        context["passed_next"],
         conditions=context["conditions"],
-        passed_units=context["passed_units"],
-        current_term=context["current_term"],
+        passed_units=context["passed_units_next"],
+        current_term=context["next_term"],
         alternatives=context["alternatives"],
     )
     eligible_by_code = {course.code: course for course in availability.courses}
     unavailable = sorted(
         (
-            (course, availability.reasons[course.code])
+            (course, "این ترم در حال گذراندن آن هستید."
+             if course.code in context["current_codes"]
+             else availability.reasons[course.code])
             for course in all_courses
             if course.code in availability.reasons and course.code not in passed_codes
         ),
@@ -448,7 +452,7 @@ def planner():
         resolved_courses, selection_messages = resolve_selection(
             selected_courses,
             dependencies,
-            context["satisfied"],
+            context["satisfied_next"],
             {course.code: course.name for course in all_courses},
         )
         resolved_codes = {course.code for course in resolved_courses}
@@ -785,28 +789,45 @@ def _student_rule_context(student):
         for item in CourseEquivalent.query.filter_by(chart_id=chart_id)
     ]
     passed = expand_passed(raw_passed, equivalents)
+    units_by_code = {
+        code: units
+        for code, units in db.session.query(Course.code, Course.total_units).filter_by(
+            chart_id=chart_id
+        )
+    }
     passed_units = student.passed_units
     if passed_units is None and raw_passed:
-        units_by_code = {
-            code: units
-            for code, units in db.session.query(Course.code, Course.total_units).filter_by(
-                chart_id=chart_id
-            )
-        }
         passed_units = sum(units_by_code.get(code, 0) for code in passed)
     alternatives = [
         (item.group_name, item.course_code)
         for item in CourseAlternative.query.filter_by(chart_id=chart_id)
     ]
+    # Courses being taken this term, as saved in preliminary registration.
+    # For planning next term they count as passed (passed_next); progress
+    # and profile pages keep using the real passed set.
+    plan = current_plan(student.student_code)
+    current_codes = {
+        code for code in (plan.current_codes if plan else [])
+        if code in units_by_code and code not in passed
+    }
+    passed_next = expand_passed(passed | current_codes, equivalents)
+    passed_units_next = passed_units
+    if passed_units_next is not None:
+        passed_units_next += sum(units_by_code[code] for code in current_codes)
     return {
         "passed": passed,
         "alternatives": alternatives,
         # passed courses plus the ones replaced by a passed substitute
         "satisfied": passed | set(alternative_satisfied(passed, alternatives)),
+        "current_codes": current_codes,
+        "passed_next": passed_next,
+        "satisfied_next": passed_next | set(alternative_satisfied(passed_next, alternatives)),
         "conditions": CourseCondition.query.filter_by(chart_id=chart_id).all(),
         "chart_id": chart_id,
         "passed_units": passed_units,
+        "passed_units_next": passed_units_next,
         "current_term": student.current_term,
+        "next_term": student.current_term + 1 if student.current_term else None,
     }
 
 
