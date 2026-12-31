@@ -42,6 +42,9 @@ class Config:
     PERMANENT_SESSION_LIFETIME = timedelta(
         days=int(os.environ.get("SESSION_LIFETIME_DAYS", "30"))
     )
+    # Guest accounts inactive for longer than this are removed (see
+    # app/services/guest_cleanup.py). 0 or less disables the cleanup.
+    GUEST_INACTIVE_DAYS = int(os.environ.get("GUEST_INACTIVE_DAYS", "90"))
     SESSION_COOKIE_HTTPONLY = True
     SESSION_COOKIE_SAMESITE = "Lax"
     SESSION_COOKIE_SECURE = _env_bool("SESSION_COOKIE_SECURE", default=_ON_RAILWAY)

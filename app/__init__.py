@@ -63,6 +63,14 @@ def create_app(config_object=None):
             from .services.majors import backfill_majors
 
             backfill_majors()
+            # Long-inactive guest accounts go; students are never touched.
+            from .services.guest_cleanup import purge_stale_guests
+
+            try:
+                purge_stale_guests()
+            except Exception:
+                db.session.rollback()
+                app.logger.warning("Stale guest cleanup failed at startup.", exc_info=True)
         db.engine.dispose()
 
     app.jinja_env.globals.update(

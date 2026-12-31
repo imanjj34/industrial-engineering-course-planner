@@ -41,6 +41,7 @@ from ...services.charts import (
     student_chart,
 )
 from ...services.course_types import TYPE_ORDER, course_type_info
+from ...services.guest_cleanup import purge_stale_guests
 from ...services.registration import current_plan, main_registration_open
 from ...services.tracks import chart_tracks, spec_requirement, student_courses, student_track
 from ...services.majors import (
@@ -90,6 +91,17 @@ def student_required(view):
         # alike); this also upgrades sessions created before permanent
         # cookies existed.
         session.permanent = True
+        if session.get("guest"):
+            # Mark the guest as active (at most once a day) so the stale
+            # guest cleanup only removes accounts nobody uses any more.
+            guest = db.session.get(Student, session["student_code"])
+            now = datetime.now(timezone.utc).replace(tzinfo=None)
+            if guest is not None and guest.is_guest and (
+                guest.last_seen_at is None
+                or guest.last_seen_at < now - timedelta(days=1)
+            ):
+                guest.last_seen_at = now
+                db.session.commit()
         return view(*args, **kwargs)
 
     return wrapped
@@ -151,12 +163,20 @@ def login():
 def guest_login():
     """Anonymous account without a student code (admin can switch it off).
 
-    No time cap: the data stays until the guest logs out (which deletes
-    it) or the browser cookie is lost.
+    The data stays until the guest logs out (which deletes it), the
+    browser cookie is lost, or the account is inactive past the
+    GUEST_INACTIVE_DAYS threshold (90 days by default).
     """
     if not guest_mode_enabled():
         flash("ورود مهمان فعال نیست.", "danger")
         return redirect(url_for("student.login"))
+    # A new guest arriving is a cheap moment to drop long-inactive ones,
+    # so the cleanup also happens on a server that rarely restarts.
+    try:
+        purge_stale_guests()
+    except Exception:
+        db.session.rollback()
+        current_app.logger.warning("Stale guest cleanup failed.", exc_info=True)
     code = "guest-" + secrets.token_hex(8)
     db.session.add(
         Student(

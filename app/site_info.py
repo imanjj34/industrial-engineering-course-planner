@@ -20,5 +20,5 @@ SITE = {
     "developer_email": "imanmehrabe@gmail.com",
     "developer_telegram": "@imehrabi",
     "telegram_link": "https://t.me/imehrabi",
-    "version": "1.7",
+    "version": "1.7.1",
 }
