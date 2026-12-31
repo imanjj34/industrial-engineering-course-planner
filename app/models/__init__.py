@@ -3,17 +3,30 @@ from datetime import datetime
 from ..extensions import db
 
 
-class Chart(db.Model):
-    """A curriculum chart (one per entry year); each has its own Excel catalog."""
+class Major(db.Model):
+    """A field of study (رشته). Every major owns its own charts (one per entry year)."""
 
-    __tablename__ = "charts"
+    __tablename__ = "majors"
 
     id = db.Column(db.Integer, primary_key=True)
+    title = db.Column(db.String(200), nullable=False, unique=True)
+    created_at = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
+
+
+class Chart(db.Model):
+    """A curriculum chart (one per major and entry year); each has its own catalog."""
+
+    __tablename__ = "charts"
+    __table_args__ = (
+        # the same entry prefix (e.g. "403") may exist once in every major
+        db.UniqueConstraint("major_id", "entry_prefix", name="uq_chart_major_prefix"),
+    )
+
+    id = db.Column(db.Integer, primary_key=True)
+    major_id = db.Column(db.Integer, nullable=True, index=True)
     title = db.Column(db.String(200), nullable=False)
     # first three digits of the student code (e.g. "403"); used for auto-detection
-    entry_prefix = db.Column(db.String(3), unique=True, nullable=True)
-    # units of elective courses this chart requires (None = the global default, 22)
-    elective_units = db.Column(db.Integer, nullable=True)
+    entry_prefix = db.Column(db.String(3), nullable=True)
     # elective units this chart requires; empty = the app default (22)
     elective_units = db.Column(db.Integer, nullable=True)
     updated_at = db.Column(
@@ -22,7 +35,7 @@ class Chart(db.Model):
 
 
 class Setting(db.Model):
-    """Small key/value store for admin switches and texts (guest mode, help)."""
+    """Small key/value store for admin switches and texts (guest mode, autosave delay)."""
 
     __tablename__ = "settings"
 
@@ -41,6 +54,53 @@ class Course(db.Model):
     course_type = db.Column(db.String(20), nullable=False)
     term_number = db.Column(db.Integer, nullable=True)
     note = db.Column(db.Text, nullable=True)
+
+
+class Track(db.Model):
+    """A track (گرایش) of a chart: the common terms are shared, the last terms differ."""
+
+    __tablename__ = "tracks"
+    __table_args__ = (db.UniqueConstraint("chart_id", "name", name="uq_track_chart_name"),)
+
+    id = db.Column(db.Integer, primary_key=True)
+    chart_id = db.Column(db.Integer, nullable=False, index=True)
+    name = db.Column(db.String(100), nullable=False)
+    # minimum number of specialised electives (تخصصی انتخابی) the track needs
+    min_courses = db.Column(db.Integer, nullable=False, default=0)
+    min_labs = db.Column(db.Integer, nullable=False, default=0)
+    note = db.Column(db.Text, nullable=True)
+
+
+class TrackCourse(db.Model):
+    """What a course is for one track: required (اصلی) or a specialised elective.
+
+    Courses without a row for the student's track keep the type of the courses sheet
+    (for track courses that is the free elective, اختیاری).
+    """
+
+    __tablename__ = "track_courses"
+    __table_args__ = (
+        db.UniqueConstraint("track_id", "course_code", name="uq_track_course"),
+    )
+
+    id = db.Column(db.Integer, primary_key=True)
+    chart_id = db.Column(db.Integer, nullable=False, index=True)
+    track_id = db.Column(db.Integer, nullable=False, index=True)
+    course_code = db.Column(db.String(7), nullable=False)
+    role = db.Column(db.String(20), nullable=False)
+    term_number = db.Column(db.Integer, nullable=True)
+
+
+class PreliminaryPlan(db.Model):
+    """A student's preliminary registration list: course codes only, no groups."""
+
+    __tablename__ = "preliminary_plans"
+
+    student_code = db.Column(db.String(30), primary_key=True)
+    cycle = db.Column(db.Integer, nullable=False, default=1)
+    course_codes = db.Column(db.JSON, nullable=False, default=list)
+    current_codes = db.Column(db.JSON, nullable=False, default=list)
+    updated_at = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
 
 
 class Dependency(db.Model):
@@ -111,15 +171,19 @@ class Student(db.Model):
     __tablename__ = "students"
 
     student_code = db.Column(db.String(30), primary_key=True)
-    previous_gpa = db.Column(db.Float, nullable=True)
     current_term = db.Column(db.Integer, nullable=True)
     passed_units = db.Column(db.Integer, nullable=True)
     chart_id = db.Column(db.Integer, nullable=True)
+    major_id = db.Column(db.Integer, nullable=True)
+    # "مرد" | "زن": decides which gender-specific groups the planner shows
+    gender = db.Column(db.String(10), nullable=True)
+    # گرایش (track) inside the chart, chosen around term 5; None while undecided
+    track_id = db.Column(db.Integer, nullable=True)
+    # set when the welcome window was closed, so each student code sees it once
+    welcomed_at = db.Column(db.DateTime, nullable=True)
     is_guest = db.Column(db.Boolean, nullable=False, default=False)
     created_at = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
-    # when each kind of information was last entered (UTC), to avoid re-entering it
-    transcript_at = db.Column(db.DateTime, nullable=True)
-    prereg_at = db.Column(db.DateTime, nullable=True)
+    # when the student last saved the profile page (UTC)
     profile_at = db.Column(db.DateTime, nullable=True)
     last_seen_at = db.Column(db.DateTime, nullable=True)
 
@@ -130,28 +194,8 @@ class PassedCourse(db.Model):
     student_code = db.Column(
         db.String(30), db.ForeignKey("students.student_code"), primary_key=True
     )
-    # No foreign key: transcripts keep old course codes that only count
+    # No foreign key: older rows may hold course codes that only count
     # through the equivalents sheet.
-    course_code = db.Column(db.String(7), primary_key=True)
-
-
-class PreRegistered(db.Model):
-    __tablename__ = "pre_registered"
-
-    student_code = db.Column(
-        db.String(30), db.ForeignKey("students.student_code"), primary_key=True
-    )
-    offering_id = db.Column(
-        db.Integer, db.ForeignKey("offerings.id"), primary_key=True
-    )
-
-
-class PreRegisteredCourse(db.Model):
-    __tablename__ = "pre_registered_courses"
-
-    student_code = db.Column(
-        db.String(30), db.ForeignKey("students.student_code"), primary_key=True
-    )
     course_code = db.Column(db.String(7), primary_key=True)
 
 
@@ -210,13 +254,3 @@ class CourseAlternative(db.Model):
     group_name = db.Column(db.String(200), nullable=False)
     course_code = db.Column(db.String(7), nullable=False)
 
-
-class SelectedCourse(db.Model):
-    """Courses the student picked and saved on the "available courses" page."""
-
-    __tablename__ = "selected_courses"
-
-    student_code = db.Column(
-        db.String(30), db.ForeignKey("students.student_code"), primary_key=True
-    )
-    course_code = db.Column(db.String(7), primary_key=True)

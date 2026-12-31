@@ -7,11 +7,12 @@
 <body>
   <nav class="app-nav mb-4" aria-label="منوی مدیریت">
     <div class="container d-flex flex-wrap align-items-center justify-content-between gap-2 py-2">
-      <a class="brand" href="{{ url_for('admin.upload') }}">پنل مدیریت</a>
+      <a class="brand" href="{{ url_for('admin.upload') }}"><img class="brand-icon" src="{{ url_for('static', filename='img/icon.svg', v=1) }}" alt="" width="32" height="32"> پنل مدیریت</a>
       {% if session.get('admin_authenticated') %}
       <div class="nav-links" id="nav-links">
+        <a href="{{ url_for('admin.majors') }}">رشته‌ها</a>
         <a href="{{ url_for('admin.upload') }}">چارت‌ها</a>
-        <a href="{{ url_for('admin.help_editor') }}">راهنمای گلستان</a>
+        <a href="{{ url_for('admin.schedule') }}">برنامهٔ ارائه</a>
         <a href="{{ url_for('admin.settings') }}">تنظیمات</a>
         <a href="{{ url_for('admin.stats') }}">آمار</a>
         <form method="post" action="{{ url_for('admin.logout') }}" class="ms-lg-2">

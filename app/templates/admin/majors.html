@@ -1,0 +1,77 @@
+{% extends "admin/base.html" %}
+{% block title %}رشته‌ها{% endblock %}
+{% block content %}
+<div class="row g-4">
+  <div class="col-lg-8">
+    <section class="card border-0">
+      <div class="card-body p-4">
+        <h1 class="h4 mb-2">رشتهٔ جدید</h1>
+        <form method="post" class="row g-2 align-items-end">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <div class="col-12 col-md-8">
+            <label class="form-label" for="title">نام رشته</label>
+            <input class="form-control" id="title" name="title" maxlength="200" required placeholder="مثلاً مهندسی کامپیوتر">
+          </div>
+          <div class="col-12 col-md-4 d-grid">
+            <button class="btn btn-primary" type="submit">ساخت رشته و افزودن چارت</button>
+          </div>
+        </form>
+      </div>
+    </section>
+
+    {% for row in rows %}
+    <section class="card border-0 mt-4">
+      <div class="card-body p-4">
+        <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+          <h2 class="h5 mb-0">{{ row.major.title }}
+            <span class="badge text-bg-secondary fw-normal me-1">{{ row.students }} دانشجو</span></h2>
+          <div class="d-flex flex-wrap gap-2">
+            <a class="btn btn-outline-primary btn-sm" href="{{ url_for('admin.upload', major=row.major.id) }}">افزودن چارت (ورودی)</a>
+            <form method="post" action="{{ url_for('admin.delete_major', major_id=row.major.id) }}"
+                  data-confirm="این رشته با همهٔ چارت‌ها، دروس و گروه‌هایش حذف شود؟ دروس گذرانده و پیش‌نویس دانشجویان این رشته هم پاک می‌شود.">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+              <button class="btn btn-outline-danger btn-sm" type="submit">حذف رشته</button>
+            </form>
+          </div>
+        </div>
+        <form method="post" action="{{ url_for('admin.rename_major', major_id=row.major.id) }}" class="row g-2 mb-3">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <div class="col-8 col-md-9">
+            <label class="visually-hidden" for="rename-{{ row.major.id }}">نام رشته</label>
+            <input class="form-control form-control-sm" id="rename-{{ row.major.id }}" name="title" maxlength="200" value="{{ row.major.title }}" required>
+          </div>
+          <div class="col-4 col-md-3 d-grid"><button class="btn btn-outline-secondary btn-sm" type="submit">تغییر نام</button></div>
+        </form>
+        {% if row.charts %}
+        <div class="table-responsive">
+          <table class="table table-sm align-middle mb-0">
+            <thead><tr><th>چارت</th><th>پیشوند ورودی</th><th>درس‌ها</th><th>گروه‌ها</th><th>دانشجویان</th><th></th></tr></thead>
+            <tbody>
+              {% for item in row.charts %}
+              <tr>
+                <td>{{ item.chart.title }}</td>
+                <td><bdi>{{ item.chart.entry_prefix or "—" }}</bdi></td>
+                <td>{{ item.courses }}</td><td>{{ item.groups }}</td><td>{{ item.students }}</td>
+                <td>
+                  <form method="post" action="{{ url_for('admin.delete_chart', chart_id=item.chart.id) }}"
+                        data-confirm="این چارت و همهٔ دروس و گروه‌هایش حذف شود؟">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    <button class="btn btn-outline-danger btn-sm" type="submit">حذف</button>
+                  </form>
+                </td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+        {% else %}
+        <p class="text-secondary mb-0">هنوز چارتی ندارد؛ با «افزودن چارت (ورودی)» فایل Excel دروس را بارگذاری کنید.</p>
+        {% endif %}
+      </div>
+    </section>
+    {% else %}
+    <p class="text-secondary mt-4">هنوز رشته‌ای ساخته نشده است.</p>
+    {% endfor %}
+  </div>
+</div>
+{% endblock %}

@@ -1,0 +1,127 @@
+{% extends "admin/base.html" %}
+{% block title %}به‌روزرسانی برنامهٔ ارائه{% endblock %}
+{% block content %}
+<div class="row g-4">
+  <div class="col-lg-9">
+    <section class="card border-0">
+      <div class="card-body p-4">
+        <h1 class="h4 mb-2">به‌روزرسانی برنامهٔ ارائه و امتحانات</h1>
+        <form method="post" enctype="multipart/form-data">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <div class="mb-3">
+            <label class="form-label" for="schedule">فایل Excel سامانهٔ آموزش</label>
+            <input id="schedule" name="schedule" type="file" data-persian accept=".xlsx" required>
+          </div>
+
+          <fieldset class="mb-3">
+            <legend class="form-label fs-6">چارت‌هایی که به‌روز شوند</legend>
+            {% if charts %}
+            {% for row in charts %}
+            <div class="form-check">
+              <input class="form-check-input" type="checkbox" name="chart_ids" id="chart-{{ row.chart.id }}" value="{{ row.chart.id }}"
+                     {% if not form or row.chart.id|string in form.getlist('chart_ids') %}checked{% endif %}>
+              <label class="form-check-label" for="chart-{{ row.chart.id }}">{% if row.major %}{{ row.major }} · {% endif %}{{ row.chart.title }} <span class="text-secondary small">({{ row.courses }} درس)</span></label>
+            </div>
+            {% endfor %}
+            {% else %}
+            <p class="text-secondary mb-0">هنوز چارتی ساخته نشده است.</p>
+            {% endif %}
+          </fieldset>
+
+          <fieldset class="mb-3">
+            <legend class="form-label fs-6">حالت به‌روزرسانی</legend>
+            <div class="form-check">
+              <input class="form-check-input" type="radio" name="mode" id="mode-replace" value="{{ MODE_REPLACE }}" {% if form.get('mode', MODE_REPLACE) == MODE_REPLACE %}checked{% endif %}>
+              <label class="form-check-label" for="mode-replace">بازسازی کامل (درس‌های غایب در فایل پاک می‌شوند)</label>
+            </div>
+            <div class="form-check">
+              <input class="form-check-input" type="radio" name="mode" id="mode-merge" value="{{ MODE_MERGE }}" {% if form.get('mode') == MODE_MERGE %}checked{% endif %}>
+              <label class="form-check-label" for="mode-merge">ادغام (درس‌های غایب حفظ می‌شوند)</label>
+            </div>
+          </fieldset>
+
+          <div class="row g-3 mb-3">
+            <div class="col-12 col-md-4">
+              <label class="form-label" for="desc_minutes">مدت امتحان وقتی فقط ساعت شروع در «توضیحات» است (دقیقه)</label>
+              <input class="form-control" id="desc_minutes" name="desc_minutes" inputmode="numeric" value="{{ form.get('desc_minutes', '120') }}">
+            </div>
+            <div class="col-12 col-md-8 d-flex align-items-end">
+              <div class="form-check">
+                <input class="form-check-input" type="checkbox" name="use_desc" id="use_desc" {% if not form or form.get('use_desc') %}checked{% endif %}>
+                <label class="form-check-label" for="use_desc">امتحان‌های نوشته‌شده در ستون «توضیحات» (مثل آزمایشگاه و میان‌ترم) هم خوانده شود.</label>
+              </div>
+            </div>
+          </div>
+
+          <div class="d-flex flex-wrap gap-2">
+            <button class="btn btn-outline-primary" type="submit" name="action" value="preview">پیش‌نمایش (بدون ذخیره)</button>
+            <button class="btn btn-primary" type="submit" name="action" value="apply"
+                    data-confirm="برنامهٔ ارائهٔ چارت‌های انتخاب‌شده به‌روز می‌شود. ادامه می‌دهید؟">اعمال روی سایت</button>
+          </div>
+        </form>
+      </div>
+    </section>
+
+    {% if errors %}
+    <section class="card border-0 mt-4"><div class="card-body p-4">
+      <h2 class="h5 text-danger">خطا</h2>
+      <ul class="mb-0">{% for message in errors %}<li>{{ message }}</li>{% endfor %}</ul>
+    </div></section>
+    {% endif %}
+
+    {% if report %}
+    <section class="card border-0 mt-4"><div class="card-body p-4">
+      {% if report.dry_run %}
+      <div class="alert alert-info">این فقط پیش‌نمایش است؛ چیزی در دیتابیس ذخیره نشد.</div>
+      {% else %}
+      <div class="alert alert-success">تغییرات روی دیتابیس اعمال شد.</div>
+      {% endif %}
+      <p class="mb-3">{{ report.input_groups }} گروه از {{ report.input_courses }} درس در فایل خوانده شد.
+        {% if report.unused_courses %}<span class="text-secondary">({{ report.unused_courses }} درس فایل در هیچ‌یک از چارت‌های انتخاب‌شده تعریف نشده بود.)</span>{% endif %}</p>
+      <div class="table-responsive">
+        <table class="table align-middle">
+          <thead class="thead-soft"><tr><th>چارت</th><th>درس‌های پیداشده</th><th>گروه‌ها</th><th>جلسه‌ها (قبل → بعد)</th><th>امتحان‌ها (قبل → بعد)</th><th>گروه‌های حذف‌شده</th></tr></thead>
+          <tbody>
+            {% for item in report.charts %}
+            <tr>
+              <td>{{ item.label }}</td>
+              <td>{{ item.found_courses }} از {{ item.courses }}</td>
+              <td>{{ item.groups }}{% if item.created %} <span class="text-secondary small">({{ item.created }} جدید)</span>{% endif %}</td>
+              <td><span dir="ltr">{{ item.sessions[0] }} → {{ item.sessions[1] }}</span></td>
+              <td><span dir="ltr">{{ item.exams[0] }} → {{ item.exams[1] }}</span></td>
+              <td>{{ item.removed|length }}</td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% for item in report.charts %}
+      {% if item.missing %}
+      <details class="mb-2">
+        <summary>{{ item.label }}: {{ item.missing|length }} درس در فایل ارائه نشده</summary>
+        <ul class="small mt-2 mb-0">
+          {% for course in item.missing %}<li><bdi>{{ course.code }}</bdi> {{ course.name }}{% if course.lost_groups %} <span class="text-danger">· گروه‌های قبلی حذف می‌شود</span>{% endif %}</li>{% endfor %}
+        </ul>
+      </details>
+      {% endif %}
+      {% if item.removed %}
+      <details class="mb-2">
+        <summary>{{ item.label }}: گروه‌هایی که دیگر در فایل نیستند ({{ item.removed|length }})</summary>
+        <p class="small mt-2 mb-0"><bdi>{{ item.removed|join("، ") }}</bdi></p>
+      </details>
+      {% endif %}
+      {% endfor %}
+      {% for title, items in report.warnings.items() %}
+      <details class="mb-2">
+        <summary class="text-warning-emphasis">{{ title }} ({{ items|length }})</summary>
+        <ul class="small mt-2 mb-0">
+          {% for entry in items[:25] %}<li>{{ entry }}</li>{% endfor %}
+          {% if items|length > 25 %}<li>… و {{ items|length - 25 }} مورد دیگر</li>{% endif %}
+        </ul>
+      </details>
+      {% endfor %}
+    </div></section>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}

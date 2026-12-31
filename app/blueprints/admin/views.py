@@ -21,10 +21,11 @@ from ...extensions import db, limiter
 from ...models import (
     Chart,
     Course,
+    DraftPlan,
+    Major,
     Offering,
     PassedCourse,
-    PreRegistered,
-    PreRegisteredCourse,
+    PreliminaryPlan,
     Student,
 )
 from ...services.charts import (
@@ -32,20 +33,22 @@ from ...services.charts import (
     AUTOSAVE_MAX,
     AUTOSAVE_MIN,
     GUEST_MODE_KEY,
-    HELP_KEY,
     get_setting,
     autosave_seconds,
     guest_mode_enabled,
     normalize_prefix,
     set_setting,
 )
-from ...services.help import (
-    MAX_HELP_BYTES,
-    current_help_markdown,
-    default_help_markdown,
-    render_markdown,
-)
 from ...services.excel_import import ExcelImportError, import_courses_workbook
+from ...services.majors import DEFAULT_MAJOR_TITLE
+from ...services.registration import main_registration_open, set_main_registration_open
+from ...services.schedule_import import (
+    MODE_MERGE,
+    MODE_REPLACE,
+    ScheduleImportError,
+    apply_schedule,
+    read_groups,
+)
 from . import admin_bp
 
 
@@ -102,15 +105,24 @@ def upload():
         errors = _handle_upload()
         if not errors:
             return redirect(url_for("admin.upload"))
-    return render_template("admin/upload.html", errors=errors, charts=_chart_rows())
+    selected_major = request.args.get("major", type=int)
+    return render_template(
+        "admin/upload.html",
+        errors=errors,
+        charts=_chart_rows(),
+        majors=Major.query.order_by(Major.title).all(),
+        selected_major=selected_major,
+    )
 
 
 def _chart_rows():
     rows = []
-    for chart in Chart.query.order_by(Chart.title).all():
+    major_titles = dict(db.session.query(Major.id, Major.title))
+    for chart in Chart.query.order_by(Chart.major_id, Chart.title).all():
         rows.append(
             {
                 "chart": chart,
+                "major": major_titles.get(chart.major_id),
                 "courses": Course.query.filter_by(chart_id=chart.id).count(),
                 "groups": Offering.query.filter_by(chart_id=chart.id).count(),
                 "students": Student.query.filter_by(chart_id=chart.id).count(),
@@ -143,18 +155,29 @@ def _handle_upload():
     if raw_prefix and prefix is None:
         return [_error("سه رقم اول کد دانشجویی باید دقیقاً سه رقم باشد (مثل 403).")]
 
-    if raw_chart.isdecimal() and db.session.get(Chart, int(raw_chart)) is not None:
-        chart = db.session.get(Chart, int(raw_chart))
+    existing = db.session.get(Chart, int(raw_chart)) if raw_chart.isdecimal() else None
+    if existing is not None:
+        chart = existing
         created = False
+        major_id = chart.major_id
     else:
-        chart = Chart(title=title or (f"ورودی {prefix}" if prefix else "چارت جدید"))
+        chart = None
         created = True
+        major_id, major_error = _resolve_major()
+        if major_error:
+            return [_error(major_error)]
+        chart = Chart(
+            major_id=major_id,
+            title=title or (f"ورودی {prefix}" if prefix else "چارت جدید"),
+        )
     if title and not created:
         chart.title = title
     if raw_prefix or created:
-        clash = Chart.query.filter(Chart.entry_prefix == prefix) if prefix else None
+        clash = Chart.query.filter(
+            Chart.entry_prefix == prefix, Chart.major_id == major_id
+        ) if prefix else None
         if clash is not None and any(item.id != chart.id for item in clash):
-            return [_error(f"برای پیشوند {prefix} قبلاً چارت دیگری ثبت شده است.")]
+            return [_error(f"برای پیشوند {prefix} در این رشته قبلاً چارت دیگری ثبت شده است.")]
         chart.entry_prefix = prefix
     if raw_elective or created:
         chart.elective_units = elective_units
@@ -167,8 +190,13 @@ def _handle_upload():
     except ExcelImportError as exc:
         db.session.rollback()
         return [_format_error(error) for error in exc.errors]
+    if not raw_elective and imported.get("elective_units") is not None:
+        # the workbook knows how many elective units the chart needs (sheet «تنظیمات چارت»)
+        chart.elective_units = imported["elective_units"]
+        db.session.commit()
     flash(
-        f"چارت «{chart.title}»: {imported['courses']} درس و {imported['offerings']} گروه بارگذاری شد.",
+        f"چارت «{chart.title}»: {imported['courses']} درس و {imported['offerings']} گروه بارگذاری شد."
+        + (f" ({imported['tracks']} گرایش)" if imported.get("tracks") else ""),
         "success",
     )
     for warning in imported.get("warnings", ()):
@@ -176,12 +204,27 @@ def _handle_upload():
     return []
 
 
-@admin_bp.post("/charts/<int:chart_id>/delete")
-@admin_required
-def delete_chart(chart_id):
-    chart = db.session.get(Chart, chart_id)
-    if chart is None:
-        abort(404)
+def _resolve_major():
+    """Major for a new chart: an existing one, a new one, or the default."""
+    raw = (request.form.get("major_id") or "").strip()
+    if raw.isdecimal():
+        major = db.session.get(Major, int(raw))
+        if major is None:
+            return None, "رشتهٔ انتخاب‌شده وجود ندارد."
+        return major.id, None
+    new_title = (request.form.get("new_major_title") or "").strip()
+    if raw == "new" and not new_title:
+        return None, "نام رشتهٔ جدید را بنویسید."
+    title = new_title or DEFAULT_MAJOR_TITLE
+    major = Major.query.filter_by(title=title).first()
+    if major is None:
+        major = Major(title=title[:200])
+        db.session.add(major)
+        db.session.flush()
+    return major.id, None
+
+
+def _delete_chart_data(chart_id):
     from ...models import (
         CourseAlternative,
         CourseCondition,
@@ -189,6 +232,8 @@ def delete_chart(chart_id):
         Dependency,
         Exam,
         Session,
+        Track,
+        TrackCourse,
     )
 
     offering_ids = [
@@ -199,15 +244,158 @@ def delete_chart(chart_id):
             db.session.query(model).filter(model.offering_id.in_(offering_ids)).delete(
                 synchronize_session=False
             )
-        db.session.query(PreRegistered).filter(
-            PreRegistered.offering_id.in_(offering_ids)
-        ).delete(synchronize_session=False)
     for model in (Offering, Dependency, CourseCondition, CourseEquivalent,
-                  CourseAlternative, Course):
+                  CourseAlternative, Course, TrackCourse, Track):
         db.session.query(model).filter_by(chart_id=chart_id).delete(
             synchronize_session=False
         )
-    Student.query.filter_by(chart_id=chart_id).update({"chart_id": None})
+    # drafts point at groups of the deleted catalog
+    codes = [c for (c,) in db.session.query(Student.student_code).filter_by(chart_id=chart_id)]
+    if codes:
+        DraftPlan.query.filter(DraftPlan.student_code.in_(codes)).delete(
+            synchronize_session=False
+        )
+    Student.query.filter_by(chart_id=chart_id).update({"chart_id": None, "track_id": None})
+
+
+@admin_bp.route("/majors", methods=("GET", "POST"))
+@admin_required
+def majors():
+    if request.method == "POST":
+        title = (request.form.get("title") or "").strip()
+        if not title:
+            flash("نام رشته را بنویسید.", "danger")
+        elif len(title) > 200:
+            flash("نام رشته بیش از ۲۰۰ نویسه است.", "danger")
+        elif Major.query.filter_by(title=title).first() is not None:
+            flash("رشته‌ای با این نام وجود دارد.", "danger")
+        else:
+            major = Major(title=title)
+            db.session.add(major)
+            db.session.commit()
+            flash(f"رشتهٔ «{title}» ساخته شد؛ حالا برایش چارت (ورودی) اضافه کنید.", "success")
+            return redirect(url_for("admin.upload", major=major.id))
+        return redirect(url_for("admin.majors"))
+    rows = []
+    for major in Major.query.order_by(Major.title).all():
+        rows.append(
+            {
+                "major": major,
+                "charts": [
+                    row for row in _chart_rows() if row["chart"].major_id == major.id
+                ],
+                "students": Student.query.filter_by(major_id=major.id).count(),
+            }
+        )
+    return render_template("admin/majors.html", rows=rows)
+
+
+@admin_bp.post("/majors/<int:major_id>/rename")
+@admin_required
+def rename_major(major_id):
+    major = db.session.get(Major, major_id)
+    if major is None:
+        abort(404)
+    title = (request.form.get("title") or "").strip()
+    other = Major.query.filter(Major.title == title, Major.id != major_id).first()
+    if not title or len(title) > 200:
+        flash("نام رشته معتبر نیست.", "danger")
+    elif other is not None:
+        flash("رشته‌ای با این نام وجود دارد.", "danger")
+    else:
+        major.title = title
+        db.session.commit()
+        flash("نام رشته تغییر کرد.", "success")
+    return redirect(url_for("admin.majors"))
+
+
+@admin_bp.post("/majors/<int:major_id>/delete")
+@admin_required
+def delete_major(major_id):
+    major = db.session.get(Major, major_id)
+    if major is None:
+        abort(404)
+    for chart in Chart.query.filter_by(major_id=major_id).all():
+        _delete_chart_data(chart.id)
+        db.session.delete(chart)
+    # students of this major choose again; their saved data belonged to its catalog
+    codes = [c for (c,) in db.session.query(Student.student_code).filter_by(major_id=major_id)]
+    if codes:
+        for model in (PassedCourse, DraftPlan, PreliminaryPlan):
+            model.query.filter(model.student_code.in_(codes)).delete(synchronize_session=False)
+    Student.query.filter_by(major_id=major_id).update(
+        {"major_id": None, "chart_id": None, "track_id": None, "passed_units": None}
+    )
+    title = major.title
+    db.session.delete(major)
+    db.session.commit()
+    flash(f"رشتهٔ «{title}» با همهٔ چارت‌هایش حذف شد.", "success")
+    return redirect(url_for("admin.majors"))
+
+
+@admin_bp.route("/schedule", methods=("GET", "POST"))
+@admin_required
+def schedule():
+    """Refresh groups, class times and exams of the whole site from the Golestan export."""
+    report = None
+    errors = []
+    chart_rows = _chart_rows()
+    if request.method == "POST":
+        report, errors = _handle_schedule(chart_rows)
+    return render_template(
+        "admin/schedule.html",
+        charts=chart_rows,
+        report=report,
+        errors=errors,
+        MODE_REPLACE=MODE_REPLACE,
+        MODE_MERGE=MODE_MERGE,
+        form=request.form if request.method == "POST" else {},
+    )
+
+
+def _handle_schedule(chart_rows):
+    upload = request.files.get("schedule")
+    if upload is None or not upload.filename:
+        return None, ["انتخاب فایل الزامی است."]
+    if Path(upload.filename).suffix.casefold() != ".xlsx":
+        return None, ["فقط فایل با پسوند ‎.xlsx پذیرفته می‌شود."]
+    valid_ids = {row["chart"].id for row in chart_rows}
+    chosen = {int(v) for v in request.form.getlist("chart_ids") if v.isdecimal()} & valid_ids
+    if not chosen:
+        return None, ["دست‌کم یک چارت را انتخاب کنید."]
+    mode = request.form.get("mode", MODE_REPLACE)
+    dry_run = request.form.get("action") != "apply"
+    raw_minutes = (request.form.get("desc_minutes") or "120").strip()
+    if not raw_minutes.isdecimal() or not 30 <= int(raw_minutes) <= 480:
+        return None, ["مدت پیش‌فرض امتحان باید عددی بین ۳۰ تا ۴۸۰ دقیقه باشد."]
+    try:
+        groups = read_groups(upload.stream)
+        report = apply_schedule(
+            groups,
+            chart_ids=chosen,
+            mode=mode,
+            dry_run=dry_run,
+            desc_minutes=int(raw_minutes),
+            use_desc=request.form.get("use_desc") == "on",
+        )
+    except ScheduleImportError as exc:
+        return None, [str(exc)]
+    if not dry_run:
+        flash(
+            f"برنامهٔ ارائه برای {len(report['charts'])} چارت به‌روز شد "
+            f"({report['input_groups']} گروه در فایل).",
+            "success",
+        )
+    return report, []
+
+
+@admin_bp.post("/charts/<int:chart_id>/delete")
+@admin_required
+def delete_chart(chart_id):
+    chart = db.session.get(Chart, chart_id)
+    if chart is None:
+        abort(404)
+    _delete_chart_data(chart_id)
     title = chart.title
     db.session.delete(chart)
     db.session.commit()
@@ -226,56 +414,24 @@ def settings():
         enabled = request.form.get("guest_mode") == "on"
         set_setting(GUEST_MODE_KEY, "1" if enabled else "0")
         set_setting(AUTOSAVE_KEY, raw)
-        flash("تنظیمات ذخیره شد؛ ورود مهمان " + ("روشن است." if enabled else "خاموش است."), "success")
+        main_open = request.form.get("main_registration_open") == "on"
+        set_main_registration_open(main_open)
+        flash(
+            "تنظیمات ذخیره شد؛ ورود مهمان " + ("روشن" if enabled else "خاموش")
+            + " و ثبت‌نام اصلی " + ("باز" if main_open else "بسته") + " است.",
+            "success",
+        )
         return redirect(url_for("admin.settings"))
     guests = Student.query.filter_by(is_guest=True).count()
     return render_template(
         "admin/settings.html",
+        main_open=main_registration_open(),
         guest_mode=guest_mode_enabled(),
         guest_count=guests,
         autosave_seconds=autosave_seconds(),
         autosave_min=AUTOSAVE_MIN,
         autosave_max=AUTOSAVE_MAX,
     )
-
-
-@admin_bp.route("/help", methods=("GET", "POST"))
-@admin_required
-def help_editor():
-    text = current_help_markdown()
-    if request.method == "POST":
-        action = request.form.get("action", "save")
-        if action == "reset":
-            set_setting(HELP_KEY, "")
-            flash("متن راهنما به نسخهٔ پیش‌فرض برگشت.", "success")
-            return redirect(url_for("admin.help_editor"))
-        upload_file = request.files.get("markdown_file")
-        if upload_file is not None and upload_file.filename:
-            if Path(upload_file.filename).suffix.casefold() not in {".md", ".markdown", ".txt"}:
-                flash("فقط فایل ‎.md پذیرفته می‌شود.", "danger")
-                return render_template("admin/help.html", text=text, preview=render_markdown(text))
-            raw = upload_file.stream.read(MAX_HELP_BYTES + 1)
-            try:
-                text = raw.decode("utf-8-sig")
-            except UnicodeDecodeError:
-                flash("فایل باید با رمزگذاری UTF-8 ذخیره شده باشد.", "danger")
-                return render_template("admin/help.html", text=current_help_markdown(),
-                                       preview=render_markdown(current_help_markdown()))
-            if len(raw) > MAX_HELP_BYTES:
-                flash("حجم فایل راهنما نباید از ۲۰۰ کیلوبایت بیشتر باشد.", "danger")
-                return render_template("admin/help.html", text=current_help_markdown(),
-                                       preview=render_markdown(current_help_markdown()))
-        else:
-            text = request.form.get("markdown", "")
-            if len(text.encode("utf-8")) > MAX_HELP_BYTES:
-                flash("حجم متن راهنما نباید از ۲۰۰ کیلوبایت بیشتر باشد.", "danger")
-                return render_template("admin/help.html", text=text, preview=render_markdown(text))
-        if action == "preview":
-            return render_template("admin/help.html", text=text, preview=render_markdown(text))
-        set_setting(HELP_KEY, text)
-        flash("متن راهنما ذخیره شد.", "success")
-        return redirect(url_for("admin.help_editor"))
-    return render_template("admin/help.html", text=text, preview=render_markdown(text))
 
 
 @admin_bp.get("/sample.xlsx")
@@ -302,15 +458,16 @@ def stats():
     page = min(max(request.args.get("page", 1, type=int) or 1, 1), page_count)
 
     student_records = (
-        db.session.query(Student, Chart.title)
+        db.session.query(Student, Chart.title, Major.title)
         .outerjoin(Chart, Chart.id == Student.chart_id)
+        .outerjoin(Major, Major.id == Student.major_id)
         .filter(Student.is_guest.is_(False))
         .order_by(Student.created_at.desc(), Student.student_code.asc())
         .offset((page - 1) * per_page)
         .limit(per_page)
         .all()
     )
-    student_codes = [student.student_code for student, _ in student_records]
+    student_codes = [record[0].student_code for record in student_records]
 
     passed_counts = dict(
         db.session.query(PassedCourse.student_code, func.count())
@@ -318,29 +475,13 @@ def stats():
         .group_by(PassedCourse.student_code)
         .all()
     )
-    prereg_counts = dict(
-        db.session.query(PreRegistered.student_code, func.count())
-        .filter(PreRegistered.student_code.in_(student_codes))
-        .group_by(PreRegistered.student_code)
-        .all()
-    )
-    prereg_course_counts = dict(
-        db.session.query(PreRegisteredCourse.student_code, func.count())
-        .filter(PreRegisteredCourse.student_code.in_(student_codes))
-        .group_by(PreRegisteredCourse.student_code)
-        .all()
-    )
 
     student_rows = []
-    for student, chart_title in student_records:
+    for student, chart_title, major_title in student_records:
         last_data_update = max(
             (
                 timestamp
-                for timestamp in (
-                    student.transcript_at,
-                    student.prereg_at,
-                    student.profile_at,
-                )
+                for timestamp in (student.profile_at,)
                 if timestamp is not None
             ),
             default=None,
@@ -349,11 +490,8 @@ def stats():
             {
                 "student": student,
                 "chart_title": chart_title,
+                "major_title": major_title,
                 "passed_count": passed_counts.get(student.student_code, 0),
-                "prereg_count": (
-                    prereg_counts.get(student.student_code, 0)
-                    + prereg_course_counts.get(student.student_code, 0)
-                ),
                 "last_data_update": last_data_update,
             }
         )
@@ -367,6 +505,7 @@ def stats():
         group_count=Offering.query.count(),
         instructor_count=instructor_count,
         charts=_chart_rows(),
+        major_count=Major.query.count(),
         student_count=student_count,
         guest_count=guest_count,
         student_rows=student_rows,

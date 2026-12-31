@@ -17,7 +17,7 @@ _PERMISSIONS = "camera=(), microphone=(), geolocation=(), payment=()"
 
 def init_security(app):
     if app.config.get("TRUST_PROXY"):
-        # behind Nginx/Gunicorn: believe X-Forwarded-Proto / -For / -Host once
+        # behind Nginx/Railway/Gunicorn: believe X-Forwarded-Proto / -For / -Host once
         app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1)
     app.jinja_env.globals["csp_nonce"] = lambda: g.get("csp_nonce", "")
     app.before_request(_guard_transport)
@@ -35,7 +35,7 @@ def is_loopback(address):
 
 def _guard_transport():
     g.csp_nonce = secrets.token_urlsafe(16)
-    if request.endpoint == "static":
+    if request.endpoint == "static" or request.path == "/health":
         return None
     secure = request.is_secure or is_loopback(request.remote_addr)
     if secure:

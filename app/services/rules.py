@@ -5,20 +5,11 @@ from typing import NamedTuple
 class AvailableCourses(NamedTuple):
     courses: list
     reasons: dict[str, str]
-    preregistered: set[str]
     notes: dict[str, list[str]] = {}
 
 
-def max_units(gpa):
-    if gpa is None:
-        return 20
-    if not 0 <= gpa <= 20:
-        raise ValueError("GPA must be between 0 and 20")
-    if gpa >= 17:
-        return 24
-    if gpa >= 12:
-        return 20
-    return 14
+# Unit ceiling of the planner (a warning only; the student decides the real limit).
+MAX_UNITS = 24
 
 
 def expand_passed(passed, equivalents):
@@ -78,7 +69,6 @@ def available_courses(
     courses,
     deps,
     passed,
-    prereg,
     conditions=(),
     passed_units=None,
     current_term=None,
@@ -89,7 +79,6 @@ def available_courses(
     dependency_rows = list(_dependency_rows(dependencies))
     alternative_by_code = alternative_satisfied(passed, alternatives)
     passed_codes = set(passed) | set(alternative_by_code)
-    preregistered = set(prereg)
     course_by_code = {_value(course, "code"): course for course in courses}
     reasons = {}
     notes = {}
@@ -163,11 +152,9 @@ def available_courses(
                 changed = True
 
     eligible = [course for course in courses if _value(course, "code") in candidates]
-    eligible.sort(key=lambda course: _value(course, "code") not in preregistered)
     return AvailableCourses(
         eligible,
         reasons,
-        preregistered,
         {code: items for code, items in notes.items() if code in candidates},
     )
 

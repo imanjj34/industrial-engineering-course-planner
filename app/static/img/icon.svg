@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <title>انتخاب واحد دانشجو</title>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0e4f57"/>
+      <stop offset="1" stop-color="#0d6efd"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="url(#bg)"/>
+  <rect x="104" y="116" width="304" height="300" rx="34" fill="#ffffff"/>
+  <path d="M104 150a34 34 0 0 1 34-34h236a34 34 0 0 1 34 34v38H104z" fill="#14606a"/>
+  <rect x="136" y="140" width="128" height="24" rx="12" fill="#ffffff" opacity=".92"/>
+  <circle cx="364" cy="154" r="16" fill="#ffd166"/>
+  <rect x="158" y="80" width="28" height="68" rx="14" fill="#ffffff" stroke="#0e4f57" stroke-width="7"/>
+  <rect x="326" y="80" width="28" height="68" rx="14" fill="#ffffff" stroke="#0e4f57" stroke-width="7"/>
+  <rect x="136" y="216" width="72" height="64" rx="14" fill="#b42318"/>
+  <rect x="224" y="216" width="72" height="64" rx="14" fill="#175cd3"/>
+  <rect x="312" y="216" width="72" height="64" rx="14" fill="#067647"/>
+  <rect x="136" y="308" width="72" height="64" rx="14" fill="#b54708"/>
+  <rect x="224" y="308" width="72" height="64" rx="14" fill="#6941c6"/>
+  <rect x="312" y="308" width="72" height="64" rx="14" fill="#0e7490"/>
+  <circle cx="392" cy="392" r="72" fill="#067647" stroke="#ffffff" stroke-width="14"/>
+  <path d="M356 394l28 28 46-58" fill="none" stroke="#ffffff" stroke-width="30" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

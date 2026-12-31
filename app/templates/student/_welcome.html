@@ -1,0 +1,23 @@
+<div class="welcome-backdrop" role="dialog" aria-modal="true" aria-labelledby="welcome-title">
+  <div class="welcome-card">
+    <h2 class="h4 text-center mb-3" id="welcome-title">خوش آمدید</h2>
+    <div class="welcome-box welcome-privacy">
+      <div class="fw-bold mb-1">امنیت و حریم خصوصی</div>
+      ورود بدون رمز است؛ اطلاعات شما روی سرور ذخیره می‌شود و با کد دانشجویی شما قابل مشاهده است.
+    </div>
+    <div class="welcome-box welcome-warning">
+      <div class="fw-bold mb-1">نکتهٔ مهم</div>
+      این برنامه شبیه‌ساز است. ثبت‌نام را در گلستان انجام دهید و کد درس، امتحان و تداخل را بررسی کنید.
+    </div>
+    <div class="welcome-date">
+      <span class="text-secondary">آخرین به‌روزرسانی فهرست دروس:</span>
+      <bdi class="fw-bold">{% if welcome.updated_at %}{{ jalali_datetime(welcome.updated_at) }}{% else %}هنوز ثبت نشده{% endif %}</bdi>
+    </div>
+    <form method="post" action="{{ url_for('student.close_welcome') }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <input type="hidden" name="next" value="{{ request.path }}">
+      <button class="btn btn-primary w-100" type="submit" autofocus>متوجه شدم، ورود به برنامه</button>
+    </form>
+    {% if site.developer_name %}<p class="text-center small text-secondary mt-2 mb-0">طراحی‌شده توسط <a href="{{site.telegram_link}}" target="_blank" rel="noopener noreferrer">{{ site.developer_name }}</a></p>{% endif %}
+  </div>
+</div>

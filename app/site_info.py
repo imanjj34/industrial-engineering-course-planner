@@ -6,9 +6,9 @@ See docs/CUSTOMIZE.md for what each key does. Leave a value empty ("") to hide i
 SITE = {
     "title": "انتخاب واحد دانشجو",
     "organization": "دانشگاه یزد",
-    "department": "گروه مهندسی صنایع، پردیس فنی و مهندسی",
+    "department": "گروه مهندسی صنایع",
     "tagline": "ابزار کمکی برنامه‌ریزی انتخاب واحد.",
-    "privacy": "اطلاعات وارد شده محفوظ است، نمره‌های هر درس، کد ملی و فایل PDF ذخیره نمی‌شود.",
+    "privacy": "اطلاعات وارد شده محفوظ است.",
     "contact_label": "ارتباط با ما",
     "contact_email": "",          # e.g. "industrial@example.ac.ir"; empty = hidden
     "contact_url": "",            # e.g. "https://example.ac.ir/contact"; empty = hidden
@@ -19,5 +19,6 @@ SITE = {
     "developer_name": "ایمان مهرابی",
     "developer_email": "imanmehrabe@gmail.com",
     "developer_telegram": "@imehrabi",
-    "version": "1.1.0",
+    "telegram_link": "https://t.me/imehrabi",
+    "version": "1.7",
 }

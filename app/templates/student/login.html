@@ -6,7 +6,9 @@
     <section class="card border-0">
       <div class="card-body p-4 p-md-5">
         <h1 class="h4 mb-2">ورود دانشجو</h1>
-        <p class="text-secondary mb-4">برای ادامه، کد دانشجویی خود را وارد کنید.</p>
+        <div class="alert alert-warning small" role="note">
+          ورود بدون رمز است؛ اطلاعات با کد دانشجویی ذخیره می‌شود و هرکس کد را داشته باشد می‌تواند آن را ببیند و تغییر دهد.
+        </div>
         <form method="post" novalidate>
           <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
           <label class="form-label" for="student_code">کد دانشجویی</label>
@@ -18,13 +20,12 @@
         </form>
         {% if guest_mode %}
         <hr class="my-4">
+        <p class="small text-secondary">مهمان: بدون کد، فقط با همین مرورگر؛ با خروج پاک می‌شود و به حساب دانشجویی منتقل نمی‌شود.</p>
         <form method="post" action="{{ url_for('student.guest_login') }}">
           <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
           <button class="btn btn-outline-secondary w-100" type="submit">ورود به‌عنوان مهمان</button>
-          <div class="form-text">بدون کد دانشجویی؛ اطلاعات فقط موقت است و با خروج پاک می‌شود.</div>
         </form>
         {% endif %}
-        <p class="small mt-4 mb-0"><a href="{{ url_for('student.help_page') }}">راهنمای دریافت اطلاعات از گلستان</a></p>
       </div>
     </section>
   </div>

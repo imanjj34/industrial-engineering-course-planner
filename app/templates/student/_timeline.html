@@ -1,0 +1,29 @@
+{# Weekly timeline of one plan (rows = days, columns = hours), same look as the planner. #}
+{% macro weekly(timeline, label) -%}
+<div class="tl-wrap" role="group" aria-label="{{ label }}">
+  <div class="tl">
+    <div class="tl-row tl-head">
+      <div class="tl-label">روز / ساعت</div>
+      <div class="tl-track">{% for hour in timeline.hours %}<div class="tl-hour">{{ hour }}</div>{% endfor %}</div>
+    </div>
+    {% for row in timeline.rows %}
+    <div class="tl-row">
+      <div class="tl-label">{{ row.label }}</div>
+      <div class="tl-track" style="height: {{ row.height }}px">
+        {% for hour in timeline.hours %}<div class="tl-cell" style="right: {{ (loop.index0 * 100 / timeline.hours|length)|round(3) }}%"></div>{% endfor %}
+        {% for block in row.blocks %}
+        <div class="tl-block type-{{ course_type_info(block.course_type).css }}"
+             style="right: {{ block.right }}%; width: {{ block.width }}%; top: {{ block.top }}px; height: {{ block.height }}px"
+             title="{{ block.course_name }} · گروه {{ block.group }} · {{ block.instructor }}">
+          <strong class="d-block">{{ block.course_name }}</strong>
+          <div>گروه {{ block.group }}</div>
+          <div>{{ block.start }} تا {{ block.end }}</div>
+          {% if block.parity %}<div>هفته {{ block.parity }}</div>{% endif %}
+        </div>
+        {% endfor %}
+      </div>
+    </div>
+    {% endfor %}
+  </div>
+</div>
+{%- endmacro %}
